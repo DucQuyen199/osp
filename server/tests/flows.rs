@@ -1183,6 +1183,12 @@ async fn run(k: Arc<Kernel>, url: String, defs: PathBuf) {
             t.get("subscription.billing_cycle", &id(&due)).await["status"],
             "paid"
         );
+        assert!(
+            k.remove(&t.a, &t.t, "subscription.plan", &id(&plan))
+                .await
+                .is_err(),
+            "subscription plans referenced by subscriptions cannot be deleted"
+        );
         step!("tác vụ theo lịch: kỳ đến hạn → hóa đơn → thu tiền → đã trả");
     }
 
@@ -1423,17 +1429,24 @@ async fn run(k: Arc<Kernel>, url: String, defs: PathBuf) {
                 &t,
                 "NV",
                 Some("nv@x.vn"),
-                Some("matkhau-nv-1"),
+                Some("matkhau-nv-hop-le-1"),
                 &["viewer".into()],
             )
             .await
             .unwrap();
-        let s1 = k.login(&t.id, "nv@x.vn", "matkhau-nv-1").await.unwrap();
-        let tok = s1["token"].as_str().unwrap();
-        assert!(k.authenticate(tok).await.is_some());
-        k.update_user(&t, &staff.id, &json!({ "password": "matkhau-moi-2" }))
+        let s1 = k
+            .login(&t.id, "nv@x.vn", "matkhau-nv-hop-le-1")
             .await
             .unwrap();
+        let tok = s1["token"].as_str().unwrap();
+        assert!(k.authenticate(tok).await.is_some());
+        k.update_user(
+            &t,
+            &staff.id,
+            &json!({ "password": "matkhau-moi-hop-le-2" }),
+        )
+        .await
+        .unwrap();
         assert!(
             k.authenticate(tok).await.is_none(),
             "đổi mật khẩu => phiên cũ bị thu hồi"
@@ -1442,7 +1455,7 @@ async fn run(k: Arc<Kernel>, url: String, defs: PathBuf) {
             .await
             .unwrap();
         assert_eq!(
-            k.login(&t.id, "nv@x.vn", "matkhau-moi-2")
+            k.login(&t.id, "nv@x.vn", "matkhau-moi-hop-le-2")
                 .await
                 .unwrap_err()
                 .code,
@@ -1501,6 +1514,7 @@ async fn run(k: Arc<Kernel>, url: String, defs: PathBuf) {
                 "master-data.party",
                 ImportInput::Csv(csv.into()),
                 false,
+                None,
             )
             .await
             .unwrap();
@@ -1514,6 +1528,7 @@ async fn run(k: Arc<Kernel>, url: String, defs: PathBuf) {
                     "name,kind\r\nHợp lệ,person\r\n,person\r\nSai enum,robot\r\n".into(),
                 ),
                 false,
+                None,
             )
             .await
             .unwrap();

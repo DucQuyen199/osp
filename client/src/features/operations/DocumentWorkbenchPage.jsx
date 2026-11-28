@@ -1,66 +1,34 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useDocumentTitle } from '../../lib/useDocumentTitle.js';
-import { useLatestRequest } from '../../lib/useLatestRequest.js';
-import { api, session } from '../../lib/api.js';
+import { session } from '../../lib/api.js';
 import { fmtDateTime, statusLabel, uiTextWith } from '../../lib/i18n.js';
-import { can, loadAllResponse } from '../../lib/state.js';
+import { can } from '../../lib/state.js';
 import documentsEnglish from './documents.en.js';
 import DocumentListTable from './components/DocumentListTable.jsx';
 import DocumentDetailPanel from './components/DocumentDetailPanel.jsx';
+import { useDocumentWorkbenchData } from './hooks/useDocumentWorkbenchData.js';
 import { useDocumentWorkbenchWorkflow } from './hooks/useDocumentWorkbenchWorkflow.js';
 const t = (text) => uiTextWith(text, documentsEnglish);
-const rows = (response) => Array.isArray(response?.items) ? response.items : [];
 const attachmentBase = (documentId) => `/api/t/${session.current().tenantId}/documents/${encodeURIComponent(documentId)}/attachments`;
 const bytesLabel = (value) => value < 1024 * 1024 ? `${(value / 1024).toFixed(0)} KB` : `${(value / (1024 * 1024)).toFixed(2)} MB`;
 export default function DocumentWorkbenchPage() {
   useDocumentTitle(`${t('Thư viện tài liệu')} · OSP Suite`);
-  const [folders, setFolders] = useState([]);
-  const [documents, setDocuments] = useState([]);
-  const [signatures, setSignatures] = useState([]);
-  const [attachments, setAttachments] = useState([]);
+  const { folders, documents, signatures, attachments, loading, error, setError, load, loadAttachments } = useDocumentWorkbenchData(attachmentBase);
   const [folderFilter, setFolderFilter] = useState('all');
   const [selectedId, setSelectedId] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const latestLoad = useLatestRequest();
-  const latestAttachmentLoad = useLatestRequest();
-  const load = useCallback(async (quiet = false) => {
-    const isLatest = latestLoad();
-    if (!quiet) { setLoading(true); setError(''); }
-    try {
-      const [folderRes, documentRes, signatureRes] = await Promise.all([
-        can('document.folder.read') ? loadAllResponse('document.folder') : Promise.resolve({ items: [] }),
-        can('document.document.read') ? loadAllResponse('document.document') : Promise.resolve({ items: [] }),
-        can('document.signature_request.read') ? loadAllResponse('document.signature_request') : Promise.resolve({ items: [] }),
-      ]);
-      const folderRows = rows(folderRes).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi'));
-      const documentRows = rows(documentRes).sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
-      if (isLatest()) {
-        setFolders(folderRows); setDocuments(documentRows); setSignatures(rows(signatureRes));
-        setSelectedId((id) => documentRows.some((row) => row.id === id) ? id : documentRows.find((row) => folderFilter === 'all' || row.folder === folderFilter)?.id || '');
-      }
-    } catch (reason) { if (isLatest()) setError(t(reason.message || 'Không tải được thư viện tài liệu.')); }
-    finally { if (isLatest()) setLoading(false); }
-  }, [folderFilter, latestLoad]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    setSelectedId((id) => documents.some((row) => row.id === id) ? id : documents.find((row) => folderFilter === 'all' || row.folder === folderFilter)?.id || '');
+  }, [documents, folderFilter]);
   const folderById = useMemo(() => new Map(folders.map((row) => [row.id, row])), [folders]);
   const selected = documents.find((row) => row.id === selectedId);
   const currentAttachment = selected ? attachments.find((item) => item.documentVersion === Number(selected.version || 1)) : null;
   const internalFileUrl = selected?.file_url?.startsWith('/api/t/');
   const visibleDocuments = documents.filter((row) => folderFilter === 'all' || row.folder === folderFilter);
   const selectedSignatures = useMemo(() => signatures.filter((row) => row.document === selectedId).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))), [signatures, selectedId]);
-  const documentLocked = selectedSignatures.some((row) => ['signed', 'declined'].includes(row.status));
+  const documentLocked = selectedSignatures.some((row) => ['pending', 'signed', 'declined'].includes(row.status));
   useEffect(() => {
     if (!visibleDocuments.some((row) => row.id === selectedId)) setSelectedId(visibleDocuments[0]?.id || '');
   }, [visibleDocuments, selectedId]);
-  const loadAttachments = useCallback(async (documentId) => {
-    const isLatest = latestAttachmentLoad();
-    if (!documentId || !can('document.document.read')) { if (isLatest()) setAttachments([]); return; }
-    try {
-      const nextAttachments = rows(await api(attachmentBase(documentId)));
-      if (isLatest()) setAttachments(nextAttachments);
-    } catch (reason) { if (isLatest()) setError(t(reason.message || 'Không tải được lịch sử phiên bản tệp.')); }
-  }, [latestAttachmentLoad]);
   const {
     folderForm, setFolderForm, documentForm, setDocumentForm, signatureForm, setSignatureForm,
     uploadFile, busy, notice, createFolder, createDocument, upload, download, createSignature,

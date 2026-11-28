@@ -292,6 +292,13 @@ async fn marketing_bi(kernel: &Arc<Kernel>) {
     );
     t.act("marketing.campaign", &id(&campaign), "completed")
         .await;
+    assert!(
+        kernel
+            .remove(&t.a, &t.t, "marketing.campaign", &id(&campaign))
+            .await
+            .is_err(),
+        "campaigns with attributed leads or costs cannot be deleted"
+    );
     for model in ["first_touch", "last_touch", "linear"] {
         let (status, result) = t
             .api(
@@ -357,6 +364,19 @@ async fn documents(kernel: &Arc<Kernel>) {
         .await;
     assert_eq!(f(&replaced["version"]), 2.0);
     let signature = t.create("document.signature_request", json!({ "document": id(&document), "signer_email": "signer@example.test", "signer_name": "Signer" })).await;
+    assert!(
+        kernel
+            .update(
+                &t.a,
+                &t.t,
+                "document.document",
+                &id(&document),
+                o(json!({ "title": "Modified while pending" }))
+            )
+            .await
+            .is_err(),
+        "documents with pending signature requests cannot be modified"
+    );
     t.act("document.signature_request", &id(&signature), "signed")
         .await;
     assert!(

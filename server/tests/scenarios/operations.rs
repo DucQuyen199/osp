@@ -96,6 +96,32 @@ async fn beauty_wellness_bookings(kernel: &Arc<Kernel>) {
         .is_err(),
         "a confirmed appointment cannot be moved or repriced in place"
     );
+    assert!(
+        t.k.remove(&t.a, &t.t, "booking.resource", &id(&stylist))
+            .await
+            .is_err(),
+        "a resource referenced by a booking cannot be deleted"
+    );
+    assert!(
+        t.k.remove(&t.a, &t.t, "booking.service", &id(&coloring))
+            .await
+            .is_err(),
+        "a service referenced by a booking cannot be deleted"
+    );
+    assert!(
+        t.try_create(
+            "booking.booking",
+            json!({
+                "party": id(&guest),
+                "resource": id(&stylist),
+                "service": "00000000-0000-0000-0000-000000000000",
+                "starts_at": (start + chrono::Duration::hours(4)).to_rfc3339()
+            }),
+        )
+        .await
+        .is_err(),
+        "booking must reject unknown service references"
+    );
     println!(
         "âœ” beauty/wellness: service duration and price snapshots, staff conflict prevention, confirmed appointment immutability"
     );
@@ -413,6 +439,31 @@ async fn services(kernel: &Arc<Kernel>) {
         .len(),
         1
     );
+    let support_emp = t
+        .create(
+            "hrm.employee",
+            json!({ "name": "Temp Support", "hire_date": "2020-01-01", "termination_date": "2020-02-01" }),
+        )
+        .await;
+    let t2 = t
+        .create(
+            "helpdesk.ticket",
+            json!({ "subject": "Follow-up", "party": id(&party), "assignee_employee": id(&support_emp), "assignee": "Temp Support" }),
+        )
+        .await;
+    t.create(
+        "helpdesk.message",
+        json!({ "ticket": id(&t2), "direction": "outbound", "author": "Temp Support", "body": "Sent" }),
+    )
+    .await;
+    t.act("hrm.employee", &id(&support_emp), "terminated").await;
+    assert!(
+        kernel
+            .act(&t.a, &t.t, "helpdesk.ticket", &id(&t2), "responded")
+            .await
+            .is_err(),
+        "helpdesk ticket response must reject a terminated assignee"
+    );
 
     let asset = t.create("asset.asset", json!({ "code": "SERVICE-ASSET", "name": "Service equipment", "cost": 1200, "in_service_date": "2020-01-01", "useful_life_months": 120, "acquisition_method": "bank" })).await;
     t.act("asset.asset", &id(&asset), "activated").await;
@@ -533,6 +584,31 @@ async fn recruitment(kernel: &Arc<Kernel>) {
     for action in ["submitted", "acknowledged"] {
         t.act("performance.review", &id(&review), action).await;
     }
+    let former = t
+        .create(
+            "hrm.employee",
+            json!({ "name": "Former Staff", "hire_date": "2020-01-01", "termination_date": "2020-02-01" }),
+        )
+        .await;
+    t.act("hrm.employee", &id(&former), "terminated").await;
+    assert!(
+        t.try_create(
+            "performance.objective",
+            json!({ "title": "Blocked OKR", "owner": id(&former), "period": "2026-Q4" }),
+        )
+        .await
+        .is_err(),
+        "objectives cannot be owned by terminated employees"
+    );
+    assert!(
+        t.try_create(
+            "performance.review",
+            json!({ "employee": id(&former), "reviewer": id(&reviewer), "period": "2026-Q4" }),
+        )
+        .await
+        .is_err(),
+        "reviews cannot be created for terminated employees"
+    );
     println!(
         "✔ recruitment/performance: candidate to employee with department/position, review revision and acknowledgement"
     );

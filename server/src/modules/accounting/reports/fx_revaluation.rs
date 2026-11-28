@@ -329,20 +329,22 @@ impl Kernel {
             if adjustment > Decimal::ZERO {
                 let mut control_line =
                     json!({"account": control, "debit": amount_json.clone(), "credit": 0});
-                control_line
-                    .as_object_mut()
-                    .unwrap()
-                    .extend(fx_metadata.as_object().unwrap().clone());
+                if let (Some(target), Some(meta)) =
+                    (control_line.as_object_mut(), fx_metadata.as_object())
+                {
+                    target.extend(meta.clone());
+                }
                 lines.push(control_line);
                 lines.push(json!({"account": gain, "debit": 0, "credit": amount_json.clone()}));
             } else {
                 lines.push(json!({"account": loss, "debit": amount_json.clone(), "credit": 0}));
                 let mut control_line =
                     json!({"account": control, "debit": 0, "credit": amount_json});
-                control_line
-                    .as_object_mut()
-                    .unwrap()
-                    .extend(fx_metadata.as_object().unwrap().clone());
+                if let (Some(target), Some(meta)) =
+                    (control_line.as_object_mut(), fx_metadata.as_object())
+                {
+                    target.extend(meta.clone());
+                }
                 lines.push(control_line);
             }
             total = total.checked_add(amount).ok_or_else(report_amount_error)?;

@@ -31,13 +31,15 @@ pub fn validate(entity: &str, document: &Value) -> Vec<String> {
         let mut errors = Vec::new();
         let mut products = std::collections::HashSet::new();
         for (index, item) in items.iter().enumerate() {
-            let product = item
+            let Some(product_id) = item
                 .get("product")
                 .and_then(Value::as_str)
-                .and_then(|value| Uuid::parse_str(value).ok());
-            if product.is_none() {
+                .and_then(|value| Uuid::parse_str(value).ok())
+            else {
                 errors.push(format!("items[{}].product must be a valid UUID", index + 1));
-            } else if !products.insert(product.unwrap()) {
+                continue;
+            };
+            if !products.insert(product_id) {
                 errors.push(format!(
                     "items[{}].product is duplicated in the price list",
                     index + 1

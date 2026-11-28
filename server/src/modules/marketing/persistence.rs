@@ -148,6 +148,30 @@ pub async fn validate_persistence(
         }
         return Ok(Vec::new());
     }
+    if entity == "campaign" && action == "removed" {
+        if let Some(id) = document
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|value| Uuid::parse_str(value).ok())
+        {
+            if tx
+                .query_opt(
+                    "SELECT id FROM marketing__campaign_member WHERE tenant_id = $1 AND campaign = $2 UNION ALL SELECT id FROM marketing__campaign_cost WHERE tenant_id = $1 AND campaign = $2 LIMIT 1",
+                    &[&tenant.id, &id],
+                )
+                .await?
+                .is_some()
+            {
+                return Ok(vec![
+                    "Campaign with attributed leads or costs cannot be deleted".into(),
+                ]);
+            }
+        }
+        return Ok(Vec::new());
+    }
+    if !matches!(action, "created" | "updated") {
+        return Ok(Vec::new());
+    }
     let (table, field, label) = match entity {
         "campaign" => ("marketing__campaign", "name", "Campaign"),
         "segment" => ("marketing__segment", "name", "Segment"),

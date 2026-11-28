@@ -108,11 +108,11 @@ pub(super) async fn validate_disbursement(
         errors.push("Disbursement requires a valid program in this tenant".into());
         None
     };
-    if program.is_some()
+    if let Some(program_id) = program
         && tx
             .query_opt(
                 "SELECT id FROM charity__program WHERE tenant_id = $1 AND id = $2 LIMIT 1",
-                &[&tenant.id, &program.unwrap()],
+                &[&tenant.id, &program_id],
             )
             .await?
             .is_none()

@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, dataPath } from '../../../lib/api.js';
 import { addDecimals, compareDecimals } from '../../../lib/decimal.js';
 import { uiText } from '../../../lib/i18n.js';
-import { can, loadAllResponse, loadRefs, app } from '../../../lib/state.js';
+import { can, loadAllResponse, loadIndependentData, loadRefs, app } from '../../../lib/state.js';
 import { useLatestRequest } from '../../../lib/useLatestRequest.js';
 
 const itemsOf = (response) => Array.isArray(response?.items) ? response.items : [];
+const emptyResponse = () => ({ items: [] });
+const emptyMap = () => new Map();
 const action = (entity, row, verb) => api(dataPath(entity, row.id, verb), { method: 'POST' });
 const blankExpenseLine = (account_code = '') => ({ rowId: crypto.randomUUID(), description: '', amount: '', account_code });
 
@@ -29,20 +31,23 @@ export function useExpenseWorkbenchWorkflow() {
     const isLatest = latestRequest();
     if (!quiet) { setLoading(true); setError(''); }
     try {
-      const [claimRes, employeeMap, accountMap, paymentRes, requestRes] = await Promise.all([
-        can('expense.expense_claim.read') ? loadAllResponse('expense.expense_claim') : Promise.resolve({ items: [] }),
-        can('hrm.employee.read') ? loadRefs('hrm.employee') : Promise.resolve(new Map()),
-        can('accounting.account.read') ? loadRefs('accounting.account') : Promise.resolve(new Map()),
-        can('accounting.payment.read') ? loadAllResponse('accounting.payment') : Promise.resolve({ items: [] }),
-        workflowApproval && can('workflow-approval.approval_request.read') ? loadAllResponse('workflow-approval.approval_request') : Promise.resolve({ items: [] }),
-      ]);
-      const claimRows = itemsOf(claimRes).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-      const expenseAccounts = [...accountMap.values()].filter((row) => row.kind === 'expense').sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
+      const { data: reads, errors } = await loadIndependentData({
+        claims: can('expense.expense_claim.read') ? loadAllResponse('expense.expense_claim') : Promise.resolve(emptyResponse()),
+        employees: can('hrm.employee.read') ? loadRefs('hrm.employee') : Promise.resolve(emptyMap()),
+        accounts: can('accounting.account.read') ? loadRefs('accounting.account') : Promise.resolve(emptyMap()),
+        payments: can('accounting.payment.read') ? loadAllResponse('accounting.payment') : Promise.resolve(emptyResponse()),
+        approvalRequests: workflowApproval && can('workflow-approval.approval_request.read') ? loadAllResponse('workflow-approval.approval_request') : Promise.resolve(emptyResponse()),
+      }, {
+        claims: emptyResponse(), employees: emptyMap(), accounts: emptyMap(), payments: emptyResponse(), approvalRequests: emptyResponse(),
+      });
+      const claimRows = itemsOf(reads.claims).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+      const expenseAccounts = [...reads.accounts.values()].filter((row) => row.kind === 'expense').sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
       if (isLatest()) {
-        setClaims(claimRows); setEmployees(employeeMap); setAccounts(expenseAccounts); setPayments(itemsOf(paymentRes)); setApprovalRequests(itemsOf(requestRes));
+        setClaims(claimRows); setEmployees(reads.employees); setAccounts(expenseAccounts); setPayments(itemsOf(reads.payments)); setApprovalRequests(itemsOf(reads.approvalRequests));
         setSelectedId((id) => claimRows.some((row) => row.id === id) ? id : claimRows[0]?.id || '');
-        setForm((current) => ({ ...current, employee: current.employee || [...employeeMap.values()].find((row) => row.status === 'active')?.id || '' }));
+        setForm((current) => ({ ...current, employee: current.employee || [...reads.employees.values()].find((row) => row.status === 'active')?.id || '' }));
         setLines((current) => current.map((line) => ({ ...line, account_code: line.account_code || expenseAccounts[0]?.code || '' })));
+        if (errors.length) setError(errors.map((reason) => reason?.message || uiText('Không tải được đề nghị chi phí.')).join(' · '));
       }
     } catch (reason) { if (isLatest()) setError(reason.message || uiText('Không tải được đề nghị chi phí.')); }
     finally { if (isLatest()) setLoading(false); }

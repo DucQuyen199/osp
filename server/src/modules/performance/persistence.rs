@@ -25,16 +25,34 @@ async fn validate_objective(
     document: &Value,
 ) -> R<Vec<String>> {
     if let Some(owner) = parse_id(document, "owner") {
-        if tx
+        let Some(row) = tx
             .query_opt(
-                "SELECT id FROM hrm__employee WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                "SELECT status FROM hrm__employee WHERE tenant_id = $1 AND id = $2 FOR SHARE",
                 &[&tenant.id, &owner],
             )
             .await?
-            .is_none()
-        {
+        else {
             return Ok(vec![
                 "Objective owner is not an employee in this tenant".into(),
+            ]);
+        };
+        let owner_changed = if action == "updated" {
+            if let Some(id) = parse_id(document, "id") {
+                tx.query_opt(
+                    "SELECT owner FROM performance__objective WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                    &[&tenant.id, &id],
+                )
+                .await?
+                .is_none_or(|prev| prev.get::<_, Option<Uuid>>(0) != Some(owner))
+            } else {
+                true
+            }
+        } else {
+            action == "created"
+        };
+        if owner_changed && row.get::<_, String>(0) != "active" {
+            return Ok(vec![
+                "Objective owner must be an active employee in this tenant".into(),
             ]);
         }
     }
@@ -83,15 +101,19 @@ async fn validate_review(
     let Some(employee) = parse_id(document, "employee") else {
         return Ok(vec!["Review requires a valid employee".into()]);
     };
-    if tx
+    let Some(emp_row) = tx
         .query_opt(
-            "SELECT id FROM hrm__employee WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+            "SELECT status FROM hrm__employee WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
             &[&tenant.id, &employee],
         )
         .await?
-        .is_none()
-    {
+    else {
         return Ok(vec!["Review employee does not exist in this tenant".into()]);
+    };
+    if action == "created" && emp_row.get::<_, String>(0) != "active" {
+        return Ok(vec![
+            "Performance reviews can be created only for active employees".into(),
+        ]);
     }
     if let Some(reviewer) = parse_id(document, "reviewer") {
         if reviewer == employee {
@@ -99,15 +121,33 @@ async fn validate_review(
                 "A performance review cannot be reviewed by the employee themselves".into(),
             ]);
         }
-        if tx
+        let Some(rev_row) = tx
             .query_opt(
-                "SELECT id FROM hrm__employee WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                "SELECT status FROM hrm__employee WHERE tenant_id = $1 AND id = $2 FOR SHARE",
                 &[&tenant.id, &reviewer],
             )
             .await?
-            .is_none()
-        {
+        else {
             return Ok(vec!["Reviewer is not an employee in this tenant".into()]);
+        };
+        let reviewer_changed = if action == "updated" {
+            if let Some(id) = parse_id(document, "id") {
+                tx.query_opt(
+                    "SELECT reviewer FROM performance__review WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                    &[&tenant.id, &id],
+                )
+                .await?
+                .is_none_or(|prev| prev.get::<_, Option<Uuid>>(0) != Some(reviewer))
+            } else {
+                true
+            }
+        } else {
+            action == "created"
+        };
+        if reviewer_changed && rev_row.get::<_, String>(0) != "active" {
+            return Ok(vec![
+                "Reviewers must be active employees in this tenant".into(),
+            ]);
         }
     }
     let Some(period) = document

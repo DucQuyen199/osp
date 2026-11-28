@@ -1,50 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React from 'react';
 import { useDocumentTitle } from '../../lib/useDocumentTitle.js';
-import { useLatestRequest } from '../../lib/useLatestRequest.js';
-import { api, tenantPath } from '../../lib/api.js';
-import { can, isAdmin, loadAll } from '../../lib/state.js';
+import { can, isAdmin } from '../../lib/state.js';
 import { fmtNumber, uiTextWith } from '../../lib/i18n.js';
 import consolidationEnglish from './consolidation.en.js';
 import EliminationJournalForm from './components/EliminationJournalForm.jsx';
 import EliminationJournalsTable from './components/EliminationJournalsTable.jsx';
 import ConsolidatedTrialBalancePanel from './components/ConsolidatedTrialBalancePanel.jsx';
+import { useConsolidationWorkbenchData } from './hooks/useConsolidationWorkbenchData.js';
 import { useConsolidationWorkbenchWorkflow } from './hooks/useConsolidationWorkbenchWorkflow.js';
 
 const t = (text) => uiTextWith(text, consolidationEnglish);
 export default function ConsolidationWorkbenchPage() {
   useDocumentTitle(`${t('Quản lý tập đoàn')} · OSP Suite`);
-  const [groups, setGroups] = useState([]);
-  const [members, setMembers] = useState([]);
-  const [shares, setShares] = useState([]);
-  const [grants, setGrants] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [currencies, setCurrencies] = useState([]);
-  const [eliminationJournals, setEliminationJournals] = useState([]);
-  const [accounts, setAccounts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [dataError, setDataError] = useState('');
-  const latestRequest = useLatestRequest();
-
-  const load = useCallback(async (quiet = false) => {
-    const isLatest = latestRequest();
-    if (!quiet) { setLoading(true); setDataError(''); }
-    try {
-      const [groupRows, memberRows, shareRows, grantRows, currencyRows, userRows, eliminationRows, accountRows] = await Promise.all([
-        can('consolidation.company_group.read') ? loadAll('consolidation.company_group') : Promise.resolve([]),
-        can('consolidation.member.read') ? loadAll('consolidation.member') : Promise.resolve([]),
-        can('consolidation.shared_company.read') ? loadAll('consolidation.shared_company') : Promise.resolve([]),
-        can('consolidation.report_grant.read') ? loadAll('consolidation.report_grant') : Promise.resolve([]),
-        can('master-data.currency.read') ? loadAll('master-data.currency') : Promise.resolve([]),
-        isAdmin() ? api(tenantPath('/users')) : Promise.resolve([]),
-        can('consolidation.elimination_journal.read') ? loadAll('consolidation.elimination_journal') : Promise.resolve([]),
-        can('accounting.account.read') ? loadAll('accounting.account') : Promise.resolve([]),
-      ]);
-      if (isLatest()) {
-        setGroups(groupRows); setMembers(memberRows); setShares(shareRows); setGrants(grantRows); setCurrencies(currencyRows); setUsers(Array.isArray(userRows) ? userRows : []); setEliminationJournals(eliminationRows); setAccounts(accountRows);
-      }
-    } catch (reason) { if (isLatest()) setDataError(reason.message || t('Không tải được dữ liệu tập đoàn.')); }
-    finally { if (isLatest()) setLoading(false); }
-  }, [latestRequest]);
+  const { groups, members, shares, grants, users, currencies, eliminationJournals, accounts, loading, dataError, load } = useConsolidationWorkbenchData();
   const workflow = useConsolidationWorkbenchWorkflow({ groups, currencies, load, t });
   const {
     groupForm, setGroupForm, inviteForm, setInviteForm, acceptForm, setAcceptForm, inviteResult,
@@ -54,7 +22,6 @@ export default function ConsolidationWorkbenchPage() {
     createReportGrant, revokeReportGrant, loadReport, saveReportSnapshot, openReportSnapshot,
     createElimination, updateEliminationField,
   } = workflow;
-  useEffect(() => { load(); }, [load]);
   const canManage = isAdmin();
   const eliminationSection = reportGroup && can('consolidation.elimination_journal.create') ? (
     <section className="card card-pad">

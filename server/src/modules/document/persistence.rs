@@ -102,11 +102,25 @@ async fn validate_document(
     }
     if action == "updated" {
         if let Some(id) = parse_id(document, "id") {
-            if tx.query_opt(
-                "SELECT id FROM document__signature_request WHERE tenant_id = $1 AND document = $2 AND status IN ('signed', 'declined') LIMIT 1",
-                &[&tenant.id, &id],
-            ).await?.is_some() {
-                return Ok(vec!["Documents with completed signature requests are immutable".into()]);
+            let sig_status = tx
+                .query_opt(
+                    "SELECT status FROM document__signature_request WHERE tenant_id = $1 AND document = $2 AND status IN ('signed', 'declined', 'pending') ORDER BY CASE status WHEN 'pending' THEN 1 ELSE 0 END LIMIT 1 FOR SHARE",
+                    &[&tenant.id, &id],
+                )
+                .await?
+                .map(|row| row.get::<_, String>(0));
+            match sig_status.as_deref() {
+                Some("signed" | "declined") => {
+                    return Ok(vec![
+                        "Documents with completed signature requests are immutable".into(),
+                    ]);
+                }
+                Some("pending") => {
+                    return Ok(vec![
+                        "Documents with pending signature requests cannot be modified until requests are resolved".into(),
+                    ]);
+                }
+                _ => {}
             }
         }
     }
@@ -156,7 +170,7 @@ async fn validate_signature_request(
         ]);
     }
     let current_version = row.get::<_, String>(1).parse::<i64>().unwrap_or(1);
-    if action == "created"
+    if matches!(action, "created" | "signed")
         && document.get("document_version").and_then(Value::as_i64) != Some(current_version)
     {
         return Ok(vec![

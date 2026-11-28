@@ -128,16 +128,17 @@ pub(super) async fn validate(tx: &Tx<'_>, tenant: &Tenant, document: &Value) -> 
                     .into(),
             );
         }
-        if tx
-                    .query_opt(
-                        "SELECT 1 FROM accounting__payment WHERE tenant_id = $1 AND source = 'payroll_contribution_remittance' AND source_id = $2 AND id <> $3 LIMIT 1",
-                        &[&tenant.id, &source_id.unwrap().to_string(), &document.get("id").and_then(Value::as_str).and_then(|value| Uuid::parse_str(value).ok()).unwrap_or(Uuid::nil())],
-                    )
-                    .await?
-                    .is_some()
-                {
-                    errors.push("Contribution remittance already has an accounting payment".into());
-                }
+        if let Some(source_id) = source_id
+            && tx
+                .query_opt(
+                    "SELECT 1 FROM accounting__payment WHERE tenant_id = $1 AND source = 'payroll_contribution_remittance' AND source_id = $2 AND id <> $3 LIMIT 1",
+                    &[&tenant.id, &source_id.to_string(), &document.get("id").and_then(Value::as_str).and_then(|value| Uuid::parse_str(value).ok()).unwrap_or(Uuid::nil())],
+                )
+                .await?
+                .is_some()
+        {
+            errors.push("Contribution remittance already has an accounting payment".into());
+        }
         if tx
                     .query_opt(
                         "SELECT 1 FROM accounting__account WHERE tenant_id = $1 AND id = $2 AND kind = 'liability' LIMIT 1",

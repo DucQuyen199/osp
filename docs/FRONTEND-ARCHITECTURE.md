@@ -253,6 +253,7 @@ Run `npm run lint:translations` while changing a screen or dictionary. The check
 - The cross-module event stream loads 50 newest-first events per page; the root-only toggle is applied before counting and paging so it never hides matching older roots behind child events.
 - Entity detail event tabs query the complete causal lineage by record ID on the server, instead of searching only the tenant's latest 1,000 events in the browser.
 - `useEntityDetailWorkflow` owns record/reference/event reads, status actions, delete, edit-save refresh and bank-statement import; it rejects stale reads and actions after route changes or unmount. `EntityDetailPage` retains route-based permission/action derivation and composition; `EntityDetailTabs` presents typed record fields and event timelines through controlled props.
+- `usePerformanceWorkbenchData`, `useProjectWorkbenchData`, `usePayrollWorkbenchData`, `useRecruitmentWorkbenchData`, `useDocumentWorkbenchData`, `useConsolidationWorkbenchData`, and `useWellnessBookingData` delegate permission-gated reads, partial error reporting, and stale-request protection via `loadIndependentData` and `useLatestRequest`; `useExpenseWorkbenchWorkflow`, `useApprovalWorkbenchWorkflow`, and `useSubscriptionWorkbenchWorkflow` also use `loadIndependentData` for independent fallbacks.
 
 ## Styling layers
 

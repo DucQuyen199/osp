@@ -225,6 +225,29 @@ async fn validate_enrollment(
     {
         return Ok(vec!["Learner is already enrolled in this course".into()]);
     }
+    if action == "completed" {
+        let Some(enrollment) = parse_id(document, "id") else {
+            return Ok(vec!["Enrollment requires a valid id".into()]);
+        };
+        tx.query_opt(
+            "SELECT id FROM lms__enrollment WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+            &[&tenant.id, &enrollment],
+        )
+        .await?;
+        let counts = tx
+            .query_one_row(
+                "SELECT count(*) FILTER (WHERE COALESCE(l.required, true)), count(*) FILTER (WHERE COALESCE(l.required, true) AND p.id IS NOT NULL) FROM lms__lesson l LEFT JOIN lms__lesson_progress p ON p.tenant_id = l.tenant_id AND p.lesson = l.id AND p.enrollment = $2 WHERE l.tenant_id = $1 AND l.course = $3",
+                &[&tenant.id, &enrollment, &course],
+            )
+            .await?;
+        let required: i64 = counts.get(0);
+        let completed: i64 = counts.get(1);
+        if required == 0 || completed < required {
+            return Ok(vec![
+                "Enrollment cannot complete until all required lessons are finished".into(),
+            ]);
+        }
+    }
     Ok(Vec::new())
 }
 

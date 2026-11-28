@@ -17,6 +17,7 @@ const documentsEnglish = {
   'Chi tiết': 'Details', 'Tải phiên bản hiện tại': 'Download current version', 'Mở phiên bản hiện tại': 'Open current version',
   'Tải lên tệp mới (tối đa 10 MB)': 'Upload a new file (up to 10 MB)', 'Lưu phiên bản mới': 'Save new version',
   'Hồ sơ có yêu cầu ký đã hoàn tất; phiên bản đã được khóa để giữ nguyên bằng chứng ký.': 'This document has a completed signature request. Versions are locked to preserve signed evidence.',
+  'Hồ sơ có yêu cầu ký đang chờ hoặc đã hoàn tất; phiên bản được khóa để giữ nguyên tài liệu ký.': 'This document has a pending or completed signature request. Versions are locked to preserve the document being signed.',
   'Lịch sử phiên bản': 'Version history', 'Chưa có tệp đính kèm.': 'No files attached yet.', 'Tệp': 'File', 'Kích thước / checksum': 'Size / checksum',
   'Hiện tại': 'Current', 'Tải xuống': 'Download', 'Yêu cầu ký': 'Signature requests', 'yêu cầu v': 'requested version ', '· tạo ': '· created ',
   'Tải bản được yêu cầu ký': 'Download the version sent for signature', 'Ghi nhận đã ký': 'Record as signed', 'Ghi nhận từ chối': 'Record decline',

@@ -137,6 +137,29 @@ pub(super) async fn run(kernel: &Arc<Kernel>) {
                 .await
                 .is_err()
         );
+        let former = context
+            .create(
+                "hrm.employee",
+                json!({ "name": "Former Expense Staff", "hire_date": "2000-01-01", "termination_date": "2001-01-01" }),
+            )
+            .await;
+        context
+            .act("hrm.employee", &id(&former), "terminated")
+            .await;
+        assert!(
+            context
+                .try_create(
+                    "expense.expense_claim",
+                    json!({
+                        "employee": id(&former),
+                        "payment_method": "bank",
+                        "items": [{ "description": "Old trip", "amount": 10 }]
+                    })
+                )
+                .await
+                .is_err(),
+            "draft expense claims cannot be created for terminated employees"
+        );
         balanced_journals(&context, 2).await;
         println!(
             "✔ employee expenses: exact total, approval, single payment, immutable paid claim"

@@ -156,6 +156,18 @@ pub fn validate_action(entity: &str, action: &str, document: &Value) -> Vec<Stri
         }
         ("deal", "won") => {
             let mut errors = Vec::new();
+            if document
+                .get("probability")
+                .filter(|value| !value.is_null())
+                .is_some_and(|value| {
+                    !value.is_number()
+                        || !money::decimal(value).is_some_and(|probability| {
+                            (Decimal::ZERO..=Decimal::ONE_HUNDRED).contains(&probability)
+                        })
+                })
+            {
+                errors.push("Deal probability must be between 0 and 100".into());
+            }
             if !amount(document).is_some_and(|amount| amount > Decimal::ZERO) {
                 errors.push("Cơ hội thắng cần có giá trị lớn hơn 0".into());
             }

@@ -38,27 +38,27 @@ pub async fn validate_persistence(
                 errors.push("Không thể thêm ghi chú nội bộ vào ticket đã đóng".into());
             }
         }
-        "ticket" if action == "responded" => {
-            let Some(ticket) = document
-                .get("id")
-                .and_then(Value::as_str)
-                .and_then(|value| Uuid::parse_str(value).ok())
-            else {
-                return Ok(vec!["Không xác định được ticket đang phản hồi".into()]);
-            };
-            let ticket_text = ticket.to_string();
-            let has_new_outbound = tx
-                .query_one_row(
-                    "SELECT EXISTS (SELECT 1 FROM helpdesk__message m WHERE m.tenant_id = $1 AND m.ticket = $2 AND m.direction = 'outbound' AND m.created_at > COALESCE((SELECT max(e.at) FROM osp_events e WHERE e.tenant_id = $1 AND e.record_id = $3 AND e.type = 'helpdesk.ticket.reopened'), '-infinity'::timestamptz))",
-                    &[&tenant.id, &ticket, &ticket_text],
-                )
-                .await?
-                .get::<_, bool>(0);
-            if !has_new_outbound {
-                errors.push("Ghi nhận phản hồi sau khi lưu tin nhắn gửi khách hàng".into());
-            }
-        }
         "ticket" => {
+            if action == "responded" {
+                let Some(ticket) = document
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|value| Uuid::parse_str(value).ok())
+                else {
+                    return Ok(vec!["Không xác định được ticket đang phản hồi".into()]);
+                };
+                let ticket_text = ticket.to_string();
+                let has_new_outbound = tx
+                    .query_one_row(
+                        "SELECT EXISTS (SELECT 1 FROM helpdesk__message m WHERE m.tenant_id = $1 AND m.ticket = $2 AND m.direction = 'outbound' AND m.created_at > COALESCE((SELECT max(e.at) FROM osp_events e WHERE e.tenant_id = $1 AND e.record_id = $3 AND e.type = 'helpdesk.ticket.reopened'), '-infinity'::timestamptz))",
+                        &[&tenant.id, &ticket, &ticket_text],
+                    )
+                    .await?
+                    .get::<_, bool>(0);
+                if !has_new_outbound {
+                    errors.push("Ghi nhận phản hồi sau khi lưu tin nhắn gửi khách hàng".into());
+                }
+            }
             if matches!(action, "created" | "updated" | "responded") {
                 if let Some(employee) = document
                     .get("assignee_employee")

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, dataPath } from '../../../lib/api.js';
 import { localDate } from '../../../lib/dates.js';
-import { can, loadAllResponse, loadRefs } from '../../../lib/state.js';
+import { can, loadAllResponse, loadIndependentData, loadRefs } from '../../../lib/state.js';
 import { useLatestRequest } from '../../../lib/useLatestRequest.js';
 
 const today = localDate;
 const itemsOf = (response) => Array.isArray(response?.items) ? response.items : [];
+const emptyResponse = () => ({ items: [] });
+const emptyMap = () => new Map();
 const transition = (entity, row, action) => api(dataPath(entity, row.id, action), { method: 'POST' });
 
 export function useSubscriptionWorkbenchWorkflow({ t }) {
@@ -25,21 +27,24 @@ export function useSubscriptionWorkbenchWorkflow({ t }) {
     const isLatest = latestRequest();
     if (!quiet) { setLoading(true); setError(''); }
     try {
-      const [planRes, subscriptionRes, cycleRes, invoiceRes, partyMap] = await Promise.all([
-        can('subscription.plan.read') ? loadAllResponse('subscription.plan') : Promise.resolve({ items: [] }),
-        can('subscription.subscription.read') ? loadAllResponse('subscription.subscription') : Promise.resolve({ items: [] }),
-        can('subscription.billing_cycle.read') ? loadAllResponse('subscription.billing_cycle') : Promise.resolve({ items: [] }),
-        can('accounting.invoice.read') ? loadAllResponse('accounting.invoice') : Promise.resolve({ items: [] }),
-        can('master-data.party.read') ? loadRefs('master-data.party') : Promise.resolve(new Map()),
-      ]);
-      const planRows = itemsOf(planRes);
+      const { data: reads, errors } = await loadIndependentData({
+        plans: can('subscription.plan.read') ? loadAllResponse('subscription.plan') : Promise.resolve(emptyResponse()),
+        subscriptions: can('subscription.subscription.read') ? loadAllResponse('subscription.subscription') : Promise.resolve(emptyResponse()),
+        cycles: can('subscription.billing_cycle.read') ? loadAllResponse('subscription.billing_cycle') : Promise.resolve(emptyResponse()),
+        invoices: can('accounting.invoice.read') ? loadAllResponse('accounting.invoice') : Promise.resolve(emptyResponse()),
+        parties: can('master-data.party.read') ? loadRefs('master-data.party') : Promise.resolve(emptyMap()),
+      }, {
+        plans: emptyResponse(), subscriptions: emptyResponse(), cycles: emptyResponse(), invoices: emptyResponse(), parties: emptyMap(),
+      });
+      const planRows = itemsOf(reads.plans);
       if (isLatest()) {
         setPlans(planRows);
-        setSubscriptions(itemsOf(subscriptionRes));
-        setCycles(itemsOf(cycleRes));
-        setInvoices(itemsOf(invoiceRes));
-        setParties(partyMap);
-        setForm((current) => ({ ...current, party: current.party || [...partyMap.keys()][0] || '', plan: current.plan || planRows[0]?.id || '' }));
+        setSubscriptions(itemsOf(reads.subscriptions));
+        setCycles(itemsOf(reads.cycles));
+        setInvoices(itemsOf(reads.invoices));
+        setParties(reads.parties);
+        setForm((current) => ({ ...current, party: current.party || [...reads.parties.keys()][0] || '', plan: current.plan || planRows[0]?.id || '' }));
+        if (errors.length) setError(errors.map((reason) => t(reason?.message || 'Không tải được hồ sơ thuê bao.')).join(' · '));
       }
     } catch (reason) {
       if (isLatest()) setError(t(reason.message || 'Không tải được hồ sơ thuê bao.'));

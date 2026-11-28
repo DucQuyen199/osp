@@ -1,13 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useDocumentTitle } from '../../lib/useDocumentTitle.js';
-import { useLatestRequest } from '../../lib/useLatestRequest.js';
 import { localDate } from '../../lib/dates.js';
 import { fmtDate, fmtMoney, fmtNumber, statusLabel, uiTextWith } from '../../lib/i18n.js';
-import { addDecimals, subtractDecimals } from '../../lib/decimal.js';
-import { app, can, loadAllResponse, loadRefs, loadIndependentData, recordLabel } from '../../lib/state.js';
+import { addDecimals, compareDecimals, subtractDecimals } from '../../lib/decimal.js';
+import { app, can, recordLabel } from '../../lib/state.js';
 import projectEnglish from './project.en.js';
 import ProjectTasksSection from './components/ProjectTasksSection.jsx';
 import ProjectTimesheetsPanel from './components/ProjectTimesheetsPanel.jsx';
+import { useProjectWorkbenchData } from './hooks/useProjectWorkbenchData.js';
 import { useProjectWorkflow } from './hooks/useProjectWorkflow.js';
 const t = (text) => uiTextWith(text, projectEnglish);
 const emptyProject = { name: '', party: '', budget: '' };
@@ -16,48 +16,19 @@ const emptyDependency = { predecessor: '', successor: '' };
 const emptyTimesheet = { task: '', employee: '', employee_ref: '', hours: '', date: localDate(), rate: '' };
 export default function ProjectWorkbenchPage() {
   useDocumentTitle(t("Quản lý dự án · OSP Suite"));
-  const [projects, setProjects] = useState([]);
-  const [tasks, setTasks] = useState([]);
-  const [dependencies, setDependencies] = useState([]);
-  const [timesheets, setTimesheets] = useState([]);
-  const [parties, setParties] = useState(new Map());
-  const [employees, setEmployees] = useState(new Map());
+  const { projects, tasks, dependencies, timesheets, parties, employees, loading, error, setError, load } = useProjectWorkbenchData();
   const [projectId, setProjectId] = useState('');
   const [projectForm, setProjectForm] = useState(emptyProject);
   const [taskForm, setTaskForm] = useState(emptyTask);
   const [dependencyForm, setDependencyForm] = useState(emptyDependency);
   const [timesheetForm, setTimesheetForm] = useState({ ...emptyTimesheet, employee: app.user?.name || '' });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const latestRequest = useLatestRequest();
-  const load = useCallback(async (quiet = false) => {
-    const isLatest = latestRequest();
-    if (!quiet) { setLoading(true); setError(''); }
-    try {
-      const { data, errors } = await loadIndependentData({
-        projects: can('project.project.read') ? loadAllResponse('project.project') : Promise.resolve({ items: [] }),
-        tasks: can('project.task.read') ? loadAllResponse('project.task') : Promise.resolve({ items: [] }),
-        dependencies: can('project.task_dependency.read') ? loadAllResponse('project.task_dependency') : Promise.resolve({ items: [] }),
-        timesheets: can('project.timesheet.read') ? loadAllResponse('project.timesheet') : Promise.resolve({ items: [] }),
-        parties: can('master-data.party.read') ? loadRefs('master-data.party') : Promise.resolve(new Map()),
-        employees: can('hrm.employee.read') ? loadRefs('hrm.employee') : Promise.resolve(new Map()),
-      }, {
-        projects: { items: [] }, tasks: { items: [] }, dependencies: { items: [] },
-        timesheets: { items: [] }, parties: new Map(), employees: new Map(),
-      });
-      const projectRows = data.projects.items || [];
-      const partyMap = data.parties;
-      if (isLatest()) {
-        setProjects(projectRows); setTasks(data.tasks.items || []); setDependencies(data.dependencies.items || []); setTimesheets(data.timesheets.items || []); setParties(partyMap);
-        setEmployees(data.employees);
-        setProjectId((current) => projectRows.some((project) => project.id === current) ? current : projectRows[0]?.id || '');
-        setProjectForm((current) => ({ ...current, party: current.party || [...partyMap.keys()][0] || '' }));
-        if (errors.length) setError(errors.map((reason) => reason?.message || t('Không tải được dữ liệu dự án.')).join(' · '));
-      }
-    } catch (reason) { if (isLatest()) setError(reason.message || t("Không tải được dữ liệu dự án.")); }
-    finally { if (isLatest()) setLoading(false); }
-  }, [latestRequest]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    setProjectId((current) => projects.some((project) => project.id === current) ? current : projects[0]?.id || '');
+  }, [projects]);
+  useEffect(() => {
+    const firstParty = [...parties.keys()][0] || '';
+    if (firstParty) setProjectForm((current) => (current.party ? current : { ...current, party: firstParty }));
+  }, [parties]);
   const selectedProject = projects.find((project) => project.id === projectId);
   const projectTasks = useMemo(() => tasks.filter((task) => task.project === projectId).sort((a, b) => String(a.due || '9999').localeCompare(String(b.due || '9999')) || String(a.title).localeCompare(String(b.title), 'vi')), [tasks, projectId]);
   const taskById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
@@ -65,7 +36,7 @@ export default function ProjectWorkbenchPage() {
   const projectTimesheets = useMemo(() => timesheets.filter((entry) => entry.project === projectId).sort((a, b) => String(b.date).localeCompare(String(a.date))), [timesheets, projectId]);
   const incompleteTasks = projectTasks.filter((task) => task.status !== 'done').length;
   const projectLaborCost = addDecimals(projectTimesheets.map((entry) => entry.amount));
-  const projectBudget = selectedProject?.budget || 0;
+  const projectBudget = selectedProject?.budget ?? '0';
   const pendingPredecessors = (task) => projectDependencies.filter((dependency) => dependency.successor === task.id).map((dependency) => taskById.get(dependency.predecessor)).filter((predecessor) => predecessor && predecessor.status !== 'done');
   const workflow = useProjectWorkflow({
     load, selectedProject, employees, projectForm, setProjectForm, taskForm, setTaskForm,
@@ -100,7 +71,7 @@ export default function ProjectWorkbenchPage() {
     </form></section>}
     <section className="card card-pad u-mt-16" >
       {!projects.length ? <div className="empty">{t("Chưa có dự án. Tạo dự án ở trên để lập kế hoạch và ghi nhận giờ công.")}</div> : <>
-        <div className="form-grid"><label className="field"><span className="label">{t("Dự án")}</span><select className="select" value={projectId} onChange={(event) => setProjectId(event.target.value)}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name} · {statusLabel(project.status)}</option>)}</select></label><div className="field"><span className="label">{t("Ngân sách")}</span><strong>{fmtMoney(selectedProject?.budget || 0)}</strong></div><div className="field"><span className="label">{t("Công việc hoàn tất")}</span><strong>{projectTasks.length - incompleteTasks}/{projectTasks.length}</strong></div><div className="field"><span className="label">{t("Tổng giờ ghi nhận")}</span><strong>{fmtNumber(addDecimals(projectTimesheets.map((entry) => entry.hours || 0)))}</strong></div>{can('project.timesheet.read') && <><div className="field"><span className="label">{t("Chi phí nhân công")}</span><strong>{fmtMoney(projectLaborCost)}</strong></div>{projectBudget > 0 && <div className="field"><span className="label">{t("Ngân sách sau nhân công")}</span><strong>{fmtMoney(subtractDecimals(projectBudget, projectLaborCost))}</strong></div>}</>}</div>
+        <div className="form-grid"><label className="field"><span className="label">{t("Dự án")}</span><select className="select" value={projectId} onChange={(event) => setProjectId(event.target.value)}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name} · {statusLabel(project.status)}</option>)}</select></label><div className="field"><span className="label">{t("Ngân sách")}</span><strong>{fmtMoney(selectedProject?.budget || 0)}</strong></div><div className="field"><span className="label">{t("Công việc hoàn tất")}</span><strong>{projectTasks.length - incompleteTasks}/{projectTasks.length}</strong></div><div className="field"><span className="label">{t("Tổng giờ ghi nhận")}</span><strong>{fmtNumber(addDecimals(projectTimesheets.map((entry) => entry.hours || 0)))}</strong></div>{can('project.timesheet.read') && <><div className="field"><span className="label">{t("Chi phí nhân công")}</span><strong>{fmtMoney(projectLaborCost)}</strong></div>{compareDecimals(projectBudget, 0) > 0 && <div className="field"><span className="label">{t("Ngân sách sau nhân công")}</span><strong>{fmtMoney(subtractDecimals(projectBudget, projectLaborCost))}</strong></div>}</>}</div>
         {selectedProject?.status === 'planned' && can('project.project.started') && <button className="btn btn-primary btn-sm u-mt-12"  disabled={Boolean(busy)} onClick={() => changeStatus('project.project', selectedProject, 'started', 'Đã khởi động dự án. Có thể bắt đầu công việc và ghi giờ.')}>{t("Khởi động")}</button>}
         {selectedProject?.status === 'active' && <div className="row wrap u-mt-12" >{can('project.project.completed') && <button className="btn btn-primary btn-sm" disabled={Boolean(busy) || incompleteTasks > 0} title={incompleteTasks ? t('Hoàn tất các công việc còn mở trước.') : ''} onClick={() => changeStatus('project.project', selectedProject, 'completed', 'Đã hoàn tất dự án.')}>{t("Hoàn tất dự án")}</button>}{can('project.project.cancelled') && <button className="btn btn-ghost btn-sm" disabled={Boolean(busy)} onClick={() => changeStatus('project.project', selectedProject, 'cancelled', 'Đã hủy dự án.')}>{t("Hủy dự án")}</button>}</div>}
       </>}

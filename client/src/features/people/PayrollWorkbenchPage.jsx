@@ -1,55 +1,27 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useDocumentTitle } from '../../lib/useDocumentTitle.js';
-import { useLatestRequest } from '../../lib/useLatestRequest.js';
 import { selectableTableRowProps } from '../../lib/accessibility.js';
 import { localMonth } from '../../lib/dates.js';
 import { fmtDate, fmtMoney, statusLabel, uiTextWith } from '../../lib/i18n.js';
 import { addDecimals, compareDecimals, minDecimal } from '../../lib/decimal.js';
-import { app, can, loadRefs, recordLabel, loadAllResponse } from '../../lib/state.js';
+import { app, can, recordLabel } from '../../lib/state.js';
 import { listHref } from '../../lib/routes.js';
 import payrollEnglish from './payroll.en.js';
 import PayrollAnnualReportPanel from './components/PayrollAnnualReportPanel.jsx';
 import PayrollRunPayslipsTable from './components/PayrollRunPayslipsTable.jsx';
+import { usePayrollWorkbenchData } from './hooks/usePayrollWorkbenchData.js';
 import { usePayrollWorkflow } from './hooks/usePayrollWorkflow.js';
 const t = (text) => uiTextWith(text, payrollEnglish);
-const itemsOf = (response) => Array.isArray(response?.items) ? response.items : [];
 const weekdayOptions = [[1, 'T2'], [2, 'T3'], [3, 'T4'], [4, 'T5'], [5, 'T6'], [6, 'T7'], [7, 'CN']];
 export default function PayrollWorkbenchPage() {
   useDocumentTitle(`${t('Bảng lương')} · OSP Suite`);
-  const [runs, setRuns] = useState([]);
-  const [payslips, setPayslips] = useState([]);
-  const [taxDeductions, setTaxDeductions] = useState([]);
-  const [taxPolicies, setTaxPolicies] = useState([]);
-  const [employees, setEmployees] = useState(new Map());
-  const [approvalRequests, setApprovalRequests] = useState([]);
-  const [selectedId, setSelectedId] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [reportYear, setReportYear] = useState(localMonth().slice(0, 4));
   const workflowApproval = app.meta?.modules?.some((module) => module.id === 'workflow-approval') || false;
-  const latestRequest = useLatestRequest();
-  const load = useCallback(async (quiet = false) => {
-    const isLatest = latestRequest();
-    if (!quiet) { setLoading(true); setError(''); }
-    try {
-      const [runRes, slipRes, employeeMap, requestRes, taxDeductionRes, taxPolicyRes] = await Promise.all([
-        can('payroll.payroll_run.read') ? loadAllResponse('payroll.payroll_run') : Promise.resolve({ items: [] }),
-        can('payroll.payslip.read') ? loadAllResponse('payroll.payslip') : Promise.resolve({ items: [] }),
-        can('hrm.employee.read') ? loadRefs('hrm.employee') : Promise.resolve(new Map()),
-        workflowApproval && can('workflow-approval.approval_request.read') ? loadAllResponse('workflow-approval.approval_request') : Promise.resolve({ items: [] }),
-        can('payroll.tax_deduction.read') ? loadAllResponse('payroll.tax_deduction') : Promise.resolve({ items: [] }),
-        can('payroll.tax_policy.read') ? loadAllResponse('payroll.tax_policy') : Promise.resolve({ items: [] }),
-      ]);
-      const runRows = itemsOf(runRes).sort((a, b) => String(b.period || '').localeCompare(String(a.period || '')) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
-      if (isLatest()) {
-        setRuns(runRows); setPayslips(itemsOf(slipRes)); setEmployees(employeeMap); setApprovalRequests(itemsOf(requestRes));
-        setTaxDeductions(itemsOf(taxDeductionRes)); setTaxPolicies(itemsOf(taxPolicyRes));
-        setSelectedId((id) => runRows.some((row) => row.id === id) ? id : runRows[0]?.id || '');
-      }
-    } catch (reason) { if (isLatest()) setError(t(reason.message || 'Không tải được bảng lương.')); }
-    finally { if (isLatest()) setLoading(false); }
-  }, [workflowApproval, latestRequest]);
-  useEffect(() => { load(); }, [load]);
+  const { runs, payslips, employees, approvalRequests, taxDeductions, taxPolicies, loading, error, setError, load } = usePayrollWorkbenchData(workflowApproval);
+  const [selectedId, setSelectedId] = useState('');
+  const [reportYear, setReportYear] = useState(localMonth().slice(0, 4));
+  useEffect(() => {
+    setSelectedId((id) => runs.some((row) => row.id === id) ? id : runs[0]?.id || '');
+  }, [runs]);
   const selected = runs.find((row) => row.id === selectedId);
   const runSlips = useMemo(() => payslips.filter((row) => row.run === selectedId).sort((a, b) => String(employees.get(a.employee)?.name || '').localeCompare(String(employees.get(b.employee)?.name || ''), 'vi')), [payslips, selectedId, employees]);
   const runSlipNetTotal = addDecimals(runSlips.map((slip) => slip.net || 0));
@@ -101,7 +73,6 @@ export default function PayrollWorkbenchPage() {
     const years = new Set([localMonth().slice(0, 4), ...runs.map((row) => String(row.period || '').slice(0, 4)), ...taxDeductions.map((row) => String(row.tax_year || ''))].filter((year) => /^\d{4}$/.test(year)));
     return [...years].sort((a, b) => b.localeCompare(a));
   }, [runs, taxDeductions]);
-  const requestByRun = approvalRequests.find((row) => row.entity === 'payroll.payroll_run' && row.record_id === selectedId);
   const totals = useMemo(() => ({
     draft: runs.filter((row) => ['draft', 'rejected'].includes(row.status)).length,
     pending: runs.filter((row) => row.status === 'submitted').length,
@@ -135,7 +106,7 @@ export default function PayrollWorkbenchPage() {
       <section className="card card-pad"><h2>{t('Các kỳ lương')}</h2><div className="table-wrap"><table className="table"><thead><tr><th>{t('Kỳ')}</th><th>{t('Ngày chi')}</th><th>{t('Thực nhận')}</th><th>{t('Trạng thái')}</th></tr></thead><tbody>{runs.map((row) => <tr {...selectableTableRowProps} key={row.id} aria-selected={selectedId === row.id} className={[selectedId === row.id ? 'selected' : '', 'u-pointer'].filter(Boolean).join(' ')} onClick={() => setSelectedId(row.id)} ><td><strong>{row.period}</strong><div className="small muted">{runSlips.length && selectedId === row.id ? `${runSlips.length} ${t('phiếu lương')}` : ''}</div></td><td>{fmtDate(row.payment_date)}</td><td>{fmtMoney(row.total_net || 0)}</td><td>{t(statusLabel(row.status))}</td></tr>)}</tbody></table></div></section>
       {selected && <section className="card card-pad"><div className="row wrap"><div><h2>{t('Bảng lương')} {selected.period}</h2><div className="small muted">{runSlips.length} {t('nhân viên')} · {fmtMoney(selected.total_net || 0)} {t('thực nhận')} · {t('Chi ngày')} {fmtDate(selected.payment_date)} {t('bằng')} {t(selected.payment_method === 'cash' ? 'tiền mặt' : 'chuyển khoản')} · {t('Ngày làm việc mặc định:')} {(Array.isArray(selected.working_weekdays) ? selected.working_weekdays : [1, 2, 3, 4, 5]).map((day) => t(weekdayOptions.find(([number]) => number === Number(day))?.[1] || '')).filter(Boolean).join(', ')}</div></div><span className="grow"/><span className="badge warning">{t(statusLabel(selected.status))}</span></div>
         {selected.status === 'submitted' && workflowApproval && runApproval(selected) && <p className="small muted u-mt-10" >{t('Yêu cầu duyệt:')} <a href={`#/e/workflow-approval/approval_request/${runApproval(selected).id}`}>{t(statusLabel(runApproval(selected).status))} · {t('mở yêu cầu')}</a></p>}
-        <div className="row wrap u-margin-12-0" >{selected.status === 'draft' && can('payroll.payroll_run.calculated') && <button className="btn btn-secondary btn-sm" disabled={Boolean(busy)} onClick={() => doAction(selected, 'calculated')}>{t(runSlips.length ? 'Tính lại từ dữ liệu hiện tại' : 'Tính bảng lương')}</button>}{selected.status === 'draft' && can('payroll.payroll_run.submitted') && <button className="btn btn-primary btn-sm" disabled={Boolean(busy) || !runSlips.length || Number(selected.total_net) <= 0} onClick={() => doAction(selected, 'submitted')}>{t('Gửi duyệt và khóa kỳ')}</button>}{selected.status === 'submitted' && canDirectApprove && <><button className="btn btn-primary btn-sm" disabled={Boolean(busy)} onClick={() => doAction(selected, 'approved')}>{t('Duyệt và ghi sổ')}</button>{can('payroll.payroll_run.rejected') && <button className="btn btn-secondary btn-sm" disabled={Boolean(busy)} onClick={() => doAction(selected, 'rejected')}>{t('Từ chối')}</button>}</>}{selected.status === 'approved' && can('payroll.payroll_run.paid') && <button className="btn btn-primary btn-sm" disabled={Boolean(busy) || !selected.payment_date || !selected.payment_method} onClick={() => doAction(selected, 'paid')}>{t('Xác nhận đã chi trả')}</button>}{['draft','rejected'].includes(selected.status) && can('payroll.payroll_run.cancelled') && <button className="btn btn-ghost btn-sm" disabled={Boolean(busy)} onClick={() => doAction(selected, 'cancelled')}>{t('Hủy bản nháp')}</button>}</div>
+        <div className="row wrap u-margin-12-0" >{selected.status === 'draft' && can('payroll.payroll_run.calculated') && <button className="btn btn-secondary btn-sm" disabled={Boolean(busy)} onClick={() => doAction(selected, 'calculated')}>{t(runSlips.length ? 'Tính lại từ dữ liệu hiện tại' : 'Tính bảng lương')}</button>}{selected.status === 'draft' && can('payroll.payroll_run.submitted') && <button className="btn btn-primary btn-sm" disabled={Boolean(busy) || !runSlips.length || compareDecimals(selected.total_net || 0, 0) <= 0} onClick={() => doAction(selected, 'submitted')}>{t('Gửi duyệt và khóa kỳ')}</button>}{selected.status === 'submitted' && canDirectApprove && <><button className="btn btn-primary btn-sm" disabled={Boolean(busy)} onClick={() => doAction(selected, 'approved')}>{t('Duyệt và ghi sổ')}</button>{can('payroll.payroll_run.rejected') && <button className="btn btn-secondary btn-sm" disabled={Boolean(busy)} onClick={() => doAction(selected, 'rejected')}>{t('Từ chối')}</button>}</>}{selected.status === 'approved' && can('payroll.payroll_run.paid') && <button className="btn btn-primary btn-sm" disabled={Boolean(busy) || !selected.payment_date || !selected.payment_method} onClick={() => doAction(selected, 'paid')}>{t('Xác nhận đã chi trả')}</button>}{['draft','rejected'].includes(selected.status) && can('payroll.payroll_run.cancelled') && <button className="btn btn-ghost btn-sm" disabled={Boolean(busy)} onClick={() => doAction(selected, 'cancelled')}>{t('Hủy bản nháp')}</button>}</div>
         {runSlips.length > 0 && <PayrollRunPayslipsTable rows={runSlips} employees={employees} totalNet={runSlipNetTotal} recordLabel={recordLabel} fmtMoney={fmtMoney} t={t} />}
         {selected.status === 'draft' && <p className="small muted u-mt-12" >{t('Tính lại sẽ thay thế toàn bộ phiếu lương nháp của kỳ. Sau khi gửi duyệt, kỳ bị khóa; thay đổi chấm công/nhân sự cần hoàn tất trước thời điểm này.')}</p>}
       </section>}

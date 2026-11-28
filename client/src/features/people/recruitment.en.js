@@ -12,7 +12,7 @@ const recruitmentEnglish = {
   'Phòng ban': 'Department', 'Chọn phòng ban': 'Select a department', 'Chức danh': 'Position', 'Chọn chức danh': 'Select a position',
   'Số lượng cần tuyển': 'Headcount', 'Mở vị trí': 'Open position', 'Tiếp nhận ứng viên': 'Add a candidate', 'Họ và tên *': 'Full name *',
   'Điện thoại': 'Phone', 'Lưu ứng viên': 'Save candidate', 'Tạo hồ sơ ứng tuyển': 'Create an application', 'Vị trí *': 'Position *',
-  'Chọn vị trí đang mở': 'Select an open position', 'không giới hạn': 'unlimited', 'chỗ': 'seats', 'Ứng viên *': 'Candidate *',
+  'Chọn vị trí đang mở': 'Select an open position', 'còn': 'remaining', 'không giới hạn': 'unlimited', 'chỗ': 'seats', 'Ứng viên *': 'Candidate *',
   'Chọn ứng viên': 'Select a candidate', 'Tạo và đưa vào sàng lọc': 'Create and move to screening',
   'Vị trí tuyển dụng': 'Job openings', 'Chưa có vị trí tuyển dụng.': 'No job openings yet.', 'Vị trí / phòng ban': 'Position / department',
   'Ứng viên': 'Candidate', 'Trạng thái': 'Status', 'Chưa gắn phòng ban': 'No department assigned', 'Đóng vị trí': 'Close position',

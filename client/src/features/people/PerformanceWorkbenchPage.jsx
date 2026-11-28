@@ -1,53 +1,27 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { selectableTableRowProps } from '../../lib/accessibility.js';
 import { useDocumentTitle } from '../../lib/useDocumentTitle.js';
-import { useLatestRequest } from '../../lib/useLatestRequest.js';
 import { fmtDateTime, statusLabel, uiTextWith } from '../../lib/i18n.js';
-import { app, can, loadAllResponse, loadRefs, recordLabel } from '../../lib/state.js';
+import { can, recordLabel } from '../../lib/state.js';
 import performanceEnglish from './performance.en.js';
 import KeyResultProgressCard from './components/KeyResultProgressCard.jsx';
 import PerformanceReviewRegister from './components/PerformanceReviewRegister.jsx';
+import { usePerformanceWorkbenchData } from './hooks/usePerformanceWorkbenchData.js';
 import { usePerformanceWorkflow } from './hooks/usePerformanceWorkflow.js';
-const rows = (response) => Array.isArray(response?.items) ? response.items : [];
 const t = (text) => uiTextWith(text, performanceEnglish);
 export default function PerformanceWorkbenchPage() {
   useDocumentTitle(t('Mục tiêu và đánh giá hiệu suất · OSP Suite'));
-  const [objectives, setObjectives] = useState([]);
-  const [keyResults, setKeyResults] = useState([]);
-  const [reviews, setReviews] = useState([]);
-  const [employees, setEmployees] = useState(new Map());
+  const { objectives, keyResults, reviews, employees, loading, error, setError, load } = usePerformanceWorkbenchData();
   const [selectedObjectiveId, setSelectedObjectiveId] = useState('');
   const [selectedReviewId, setSelectedReviewId] = useState('');
   const [reviewFilter, setReviewFilter] = useState('all');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const latestRequest = useLatestRequest();
-  const load = useCallback(async (quiet = false) => {
-    const isLatest = latestRequest();
-    if (!quiet) { setLoading(true); setError(''); }
-    try {
-      const [objectiveRes, keyResultRes, reviewRes, employeeMap] = await Promise.all([
-        can('performance.objective.read') ? loadAllResponse('performance.objective') : Promise.resolve({ items: [] }),
-        can('performance.key_result.read') ? loadAllResponse('performance.key_result') : Promise.resolve({ items: [] }),
-        can('performance.review.read') ? loadAllResponse('performance.review') : Promise.resolve({ items: [] }),
-        can('hrm.employee.read') ? loadRefs('hrm.employee') : Promise.resolve(new Map()),
-      ]);
-      const objectiveRows = rows(objectiveRes).sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
-      const reviewRows = rows(reviewRes).sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
-      if (isLatest()) {
-        setObjectives(objectiveRows); setKeyResults(rows(keyResultRes)); setReviews(reviewRows); setEmployees(employeeMap);
-        setSelectedObjectiveId((id) => objectiveRows.some((row) => row.id === id) ? id : objectiveRows[0]?.id || '');
-        setSelectedReviewId((id) => reviewRows.some((row) => row.id === id) ? id : reviewRows[0]?.id || '');
-        setObjectiveForm((form) => ({ ...form, owner: form.owner || [...employeeMap.keys()][0] || '' }));
-        setReviewForm((form) => ({ ...form, employee: form.employee || [...employeeMap.keys()][0] || '' }));
-      }
-    } catch (reason) { if (isLatest()) setError(reason.message || t('Không tải được dữ liệu đánh giá hiệu suất.')); }
-    finally { if (isLatest()) setLoading(false); }
-  }, [latestRequest]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    setSelectedObjectiveId((id) => objectives.some((row) => row.id === id) ? id : objectives[0]?.id || '');
+  }, [objectives]);
   const selectedObjective = objectives.find((row) => row.id === selectedObjectiveId);
   const objectiveResults = useMemo(() => keyResults.filter((row) => row.objective === selectedObjectiveId), [keyResults, selectedObjectiveId]);
   const selectedReview = reviews.find((row) => row.id === selectedReviewId);
-  const visibleReviews = reviews.filter((row) => reviewFilter === 'all' || row.status === reviewFilter);
+  const visibleReviews = useMemo(() => reviews.filter((row) => reviewFilter === 'all' || row.status === reviewFilter), [reviews, reviewFilter]);
   const employeeName = (id) => {
     const employee = employees.get(id);
     return employee ? recordLabel('hrm.employee', employee) : (id ? `#${String(id).slice(0, 8)}` : t('Chưa phân công'));
@@ -61,7 +35,7 @@ export default function PerformanceWorkbenchPage() {
   }));
   useEffect(() => {
     if (!visibleReviews.some((row) => row.id === selectedReviewId)) setSelectedReviewId(visibleReviews[0]?.id || '');
-  }, [reviewFilter, reviews, selectedReviewId]);
+  }, [visibleReviews, selectedReviewId]);
   const workflow = usePerformanceWorkflow({
     load, selectedObjective, selectedReview, selectedReviewId, setSelectedObjectiveId,
     setSelectedReviewId, setReviewFilter, setError, t,
@@ -72,6 +46,12 @@ export default function PerformanceWorkbenchPage() {
     busy, notice, createObjective, createKeyResult, updateProgress, createReview,
     saveReview, transition, submitReview, returnReview,
   } = workflow;
+  useEffect(() => {
+    const firstEmployee = [...employees.keys()][0] || '';
+    if (!firstEmployee) return;
+    setObjectiveForm((form) => (form.owner ? form : { ...form, owner: firstEmployee }));
+    setReviewForm((form) => (form.employee ? form : { ...form, employee: firstEmployee }));
+  }, [employees, setObjectiveForm, setReviewForm]);
   const completedReviews = reviews.filter((row) => row.status === 'acknowledged').length;
   const pendingReviews = reviews.filter((row) => ['draft', 'returned', 'submitted'].includes(row.status)).length;
   return <div className="page">

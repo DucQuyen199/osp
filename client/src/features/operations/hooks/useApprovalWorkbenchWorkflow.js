@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, dataPath, tenantPath } from '../../../lib/api.js';
-import { absDecimal } from '../../../lib/decimal.js';
 import { useLatestRequest } from '../../../lib/useLatestRequest.js';
-import { app, can, loadAllResponse } from '../../../lib/state.js';
+import { app, can, loadAllResponse, loadIndependentData } from '../../../lib/state.js';
 
 export const approvalTargets = [
   'purchasing.purchase_order', 'purchasing.supplier_invoice', 'purchasing.purchase_requisition',
@@ -49,17 +48,18 @@ export function useApprovalWorkbenchWorkflow({ t }) {
         'workflow-approval.approval_rule.create',
         'workflow-approval.approval_rule.update',
       ].some((permission) => can(permission));
-      const [requestRes, ruleRes, userRows] = await Promise.all([
-        can('workflow-approval.approval_request.read') ? loadAllResponse('workflow-approval.approval_request') : Promise.resolve({ items: [] }),
-        can('workflow-approval.approval_rule.read') ? loadAllResponse('workflow-approval.approval_rule') : Promise.resolve({ items: [] }),
-        canListApprovers ? api(tenantPath('/approvals/approvers')) : Promise.resolve([]),
-      ]);
-      const nextRequests = requestRows(requestRes).sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
+      const { data: reads, errors } = await loadIndependentData({
+        requests: can('workflow-approval.approval_request.read') ? loadAllResponse('workflow-approval.approval_request') : Promise.resolve({ items: [] }),
+        rules: can('workflow-approval.approval_rule.read') ? loadAllResponse('workflow-approval.approval_rule') : Promise.resolve({ items: [] }),
+        users: canListApprovers ? api(tenantPath('/approvals/approvers')) : Promise.resolve([]),
+      }, { requests: { items: [] }, rules: { items: [] }, users: [] });
+      const nextRequests = requestRows(reads.requests).sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
       if (isLatest()) {
         setRequests(nextRequests);
-        setRules(requestRows(ruleRes));
-        setApproverUsers(Array.isArray(userRows) ? userRows : []);
+        setRules(requestRows(reads.rules));
+        setApproverUsers(Array.isArray(reads.users) ? reads.users : []);
         setSelectedId((id) => nextRequests.some((row) => row.id === id) ? id : nextRequests.find((row) => row.status === 'pending')?.id || nextRequests[0]?.id || '');
+        if (errors.length) setError(errors.map((reason) => reason?.message || t('Không tải được hàng chờ phê duyệt.')).join(' · '));
       }
     } catch (reason) {
       if (isLatest()) setError(reason.message || t('Không tải được hàng chờ phê duyệt.'));

@@ -323,15 +323,16 @@ impl Kernel {
                 let mut values = [Decimal::ZERO; 6];
                 let mut account = row.clone();
                 for (index, field) in fields.iter().enumerate() {
+                    let source_amount = row
+                        .get(*field)
+                        .and_then(crate::money::decimal)
+                        .ok_or_else(amount_error)?;
                     values[index] = converted(row, field, rate)?;
-                    if let Some(object) = account.as_object_mut() {
-                        let suffix = field
-                            .chars()
-                            .next()
-                            .unwrap()
-                            .to_ascii_uppercase()
-                            .to_string()
-                            + &field[1..];
+                    if let (Some(object), Some(first)) =
+                        (account.as_object_mut(), field.chars().next())
+                    {
+                        object.insert((*field).to_owned(), json_amount(source_amount)?);
+                        let suffix = first.to_ascii_uppercase().to_string() + &field[1..];
                         object.insert(format!("reporting{suffix}"), json_amount(values[index])?);
                     }
                 }

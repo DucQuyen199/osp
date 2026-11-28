@@ -1,9 +1,12 @@
-﻿# Changelog
+# Changelog
 
 Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/); phiên bản theo [SemVer](https://semver.org/lang/vi/). Design system có phiên bản riêng (hiện v1.0), ghi chung ở đây.
 
 ## [Unreleased]
 ### Added
+- Extracted independent feature data hooks (`usePerformanceWorkbenchData`, `useProjectWorkbenchData`, `usePayrollWorkbenchData`, `useRecruitmentWorkbenchData`, `useDocumentWorkbenchData`, `useConsolidationWorkbenchData`, `useWellnessBookingData`) using `loadIndependentData` and `useLatestRequest`, and upgraded `useExpenseWorkbenchWorkflow`, `useApprovalWorkbenchWorkflow`, and `useSubscriptionWorkbenchWorkflow` to independent partial fallbacks.
+- Fixed a missing `selectableTableRowProps` import and hook ordering issue on the performance workbench, and replaced remaining floating-point budget/payroll comparisons on project and payroll workbenches with `compareDecimals`.
+- Hardened Rust persistence invariants across helpdesk (`ticket.responded` assignee/reference checks), booking (resource/service deletion guards and reference checks), documents (pending-signature lock and version verification on sign), subscriptions (plan deletion guard and reference checks), marketing (campaign deletion guard), expenses (active-employee check on create/update), performance (active-employee checks on objective/review assignment), and LMS (required-lesson completion check), while removing `.unwrap()` calls in production module code.
 - Bank reconciliation can now sync Casso Flow v3 transactions directly into a draft statement using a tenant-scoped, redacted connector; account mapping is checked against the selected ledger account and retries remain idempotent.
 - Bank reconciliation also supports SePay API v2, including its isolated sandbox, paginated transaction history, account identity checks, and idempotent draft-statement imports.
 - International bank connections can use Plaid Link for supported North American and European markets; access tokens stay server-side and linked account IDs map to ledger bank accounts for statement-period imports.

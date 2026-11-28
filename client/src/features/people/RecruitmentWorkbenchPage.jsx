@@ -1,46 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useDocumentTitle } from '../../lib/useDocumentTitle.js';
-import { useLatestRequest } from '../../lib/useLatestRequest.js';
 import { selectableTableRowProps } from '../../lib/accessibility.js';
 import { statusLabel, uiTextWith } from '../../lib/i18n.js';
-import { app, can, loadRefs, recordLabel, loadAllResponse } from '../../lib/state.js';
+import { can, recordLabel } from '../../lib/state.js';
 import recruitmentEnglish from './recruitment.en.js';
+import { useRecruitmentWorkbenchData } from './hooks/useRecruitmentWorkbenchData.js';
 import { RECRUITMENT_STAGES, useRecruitmentWorkflow } from './hooks/useRecruitmentWorkflow.js';
 const t = (text) => uiTextWith(text, recruitmentEnglish);
-const itemsOf = (response) => Array.isArray(response?.items) ? response.items : [];
 export default function RecruitmentWorkbenchPage() {
   useDocumentTitle(`${t('Tuyển dụng')} · OSP Suite`);
-  const [jobs, setJobs] = useState([]);
-  const [candidates, setCandidates] = useState([]);
-  const [applications, setApplications] = useState([]);
-  const [departments, setDepartments] = useState(new Map());
-  const [positions, setPositions] = useState(new Map());
+  const { jobs, candidates, applications, departments, positions, loading, error, setError, load } = useRecruitmentWorkbenchData();
   const [selectedId, setSelectedId] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const latestRequest = useLatestRequest();
-  const load = useCallback(async (quiet = false) => {
-    const isLatest = latestRequest();
-    if (!quiet) { setLoading(true); setError(''); }
-    try {
-      const [jobRes, candidateRes, applicationRes, departmentMap, positionMap] = await Promise.all([
-        can('recruitment.job_opening.read') ? loadAllResponse('recruitment.job_opening') : Promise.resolve({ items: [] }),
-        can('recruitment.candidate.read') ? loadAllResponse('recruitment.candidate') : Promise.resolve({ items: [] }),
-        can('recruitment.application.read') ? loadAllResponse('recruitment.application') : Promise.resolve({ items: [] }),
-        can('hrm.department.read') ? loadRefs('hrm.department') : Promise.resolve(new Map()),
-        can('hrm.position.read') ? loadRefs('hrm.position') : Promise.resolve(new Map()),
-      ]);
-      const jobRows = itemsOf(jobRes).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-      const candidateRows = itemsOf(candidateRes).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi'));
-      const applicationRows = itemsOf(applicationRes).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-      if (isLatest()) {
-        setJobs(jobRows); setCandidates(candidateRows); setApplications(applicationRows); setDepartments(departmentMap); setPositions(positionMap);
-        setSelectedId((id) => applicationRows.some((row) => row.id === id) ? id : applicationRows[0]?.id || '');
-      }
-    } catch (reason) { if (isLatest()) setError(t(reason.message || 'Không tải được dữ liệu tuyển dụng.')); }
-    finally { if (isLatest()) setLoading(false); }
-  }, [latestRequest]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    setSelectedId((id) => applications.some((row) => row.id === id) ? id : applications[0]?.id || '');
+  }, [applications]);
   const jobById = useMemo(() => new Map(jobs.map((row) => [row.id, row])), [jobs]);
   const candidateById = useMemo(() => new Map(candidates.map((row) => [row.id, row])), [candidates]);
   const selected = applications.find((row) => row.id === selectedId);
@@ -63,7 +36,7 @@ export default function RecruitmentWorkbenchPage() {
       {can('recruitment.job_opening.create') && <section className="card card-pad"><h2>{t('Mở vị trí tuyển dụng')}</h2><form onSubmit={saveJob}><label className="field"><span className="label">{t('Tên vị trí *')}</span><input className="input" required value={jobForm.title} onChange={(event) => setJobForm({ ...jobForm, title: event.target.value })} placeholder={t("Ví dụ: Kế toán tổng hợp")}/></label><div className="form-grid u-mt-10" ><label className="field"><span className="label">{t('Phòng ban')}</span><select className="select" value={jobForm.department} onChange={(event) => setJobForm({ ...jobForm, department: event.target.value })}><option value="">{t('Chọn phòng ban')}</option>{[...departments.values()].map((row) => <option key={row.id} value={row.id}>{recordLabel('hrm.department', row)}</option>)}</select></label><label className="field"><span className="label">{t('Chức danh')}</span><select className="select" value={jobForm.position} onChange={(event) => setJobForm({ ...jobForm, position: event.target.value })}><option value="">{t('Chọn chức danh')}</option>{[...positions.values()].map((row) => <option key={row.id} value={row.id}>{recordLabel('hrm.position', row)}</option>)}</select></label><label className="field"><span className="label">{t('Số lượng cần tuyển')}</span><input className="input num" type="number" min="1" step="1" value={jobForm.headcount} onChange={(event) => setJobForm({ ...jobForm, headcount: event.target.value })}/></label></div><button className="btn btn-primary u-mt-12"  disabled={Boolean(busy)}>{t('Mở vị trí')}</button></form></section>}
       {can('recruitment.candidate.create') && <section className="card card-pad"><h2>{t('Tiếp nhận ứng viên')}</h2><form onSubmit={saveCandidate}><label className="field"><span className="label">{t('Họ và tên *')}</span><input className="input" required value={candidateForm.name} onChange={(event) => setCandidateForm({ ...candidateForm, name: event.target.value })}/></label><div className="form-grid u-mt-10" ><label className="field"><span className="label">Email</span><input className="input" type="email" value={candidateForm.email} onChange={(event) => setCandidateForm({ ...candidateForm, email: event.target.value })}/></label><label className="field"><span className="label">{t('Điện thoại')}</span><input className="input" type="tel" value={candidateForm.phone} onChange={(event) => setCandidateForm({ ...candidateForm, phone: event.target.value })}/></label></div><button className="btn btn-primary u-mt-12"  disabled={Boolean(busy)}>{t('Lưu ứng viên')}</button></form></section>}
     </div>
-    {can('recruitment.application.create') && <section className="card card-pad u-mt-16" ><h2>{t('Tạo hồ sơ ứng tuyển')}</h2><form className="form-grid" onSubmit={createApplication}><label className="field"><span className="label">{t('Vị trí *')}</span><select className="select" required value={applicationForm.job} onChange={(event) => setApplicationForm({ ...applicationForm, job: event.target.value })}><option value="">{t('Chọn vị trí đang mở')}</option>{openJobs.map((row) => <option key={row.id} value={row.id}>{row.title} · còn {row.headcount == null ? t('không giới hạn') : Math.max(0, Number(row.headcount) - hiredFor(row.id))} {t('chỗ')}</option>)}</select></label><label className="field"><span className="label">{t('Ứng viên *')}</span><select className="select" required value={applicationForm.candidate} onChange={(event) => setApplicationForm({ ...applicationForm, candidate: event.target.value })}><option value="">{t('Chọn ứng viên')}</option>{candidates.map((row) => <option key={row.id} value={row.id}>{row.name}{row.email ? ` · ${row.email}` : ''}</option>)}</select></label><div className="row"><span className="grow"/><button className="btn btn-primary" disabled={Boolean(busy) || !openJobs.length || !candidates.length}>{t('Tạo và đưa vào sàng lọc')}</button></div></form></section>}
+    {can('recruitment.application.create') && <section className="card card-pad u-mt-16" ><h2>{t('Tạo hồ sơ ứng tuyển')}</h2><form className="form-grid" onSubmit={createApplication}><label className="field"><span className="label">{t('Vị trí *')}</span><select className="select" required value={applicationForm.job} onChange={(event) => setApplicationForm({ ...applicationForm, job: event.target.value })}><option value="">{t('Chọn vị trí đang mở')}</option>{openJobs.map((row) => <option key={row.id} value={row.id}>{row.title} · {t('còn')} {row.headcount == null ? t('không giới hạn') : Math.max(0, Number(row.headcount) - hiredFor(row.id))} {t('chỗ')}</option>)}</select></label><label className="field"><span className="label">{t('Ứng viên *')}</span><select className="select" required value={applicationForm.candidate} onChange={(event) => setApplicationForm({ ...applicationForm, candidate: event.target.value })}><option value="">{t('Chọn ứng viên')}</option>{candidates.map((row) => <option key={row.id} value={row.id}>{row.name}{row.email ? ` · ${row.email}` : ''}</option>)}</select></label><div className="row"><span className="grow"/><button className="btn btn-primary" disabled={Boolean(busy) || !openJobs.length || !candidates.length}>{t('Tạo và đưa vào sàng lọc')}</button></div></form></section>}
     <div className="layout-split u-mt-16" >
       <section className="card card-pad"><h2>{t('Vị trí tuyển dụng')}</h2>{loading ? <div className="skeleton" data-h="row"/> : !jobs.length ? <div className="empty">{t('Chưa có vị trí tuyển dụng.')}</div> : <div className="table-wrap"><table className="table"><thead><tr><th>{t('Vị trí / phòng ban')}</th><th>{t('Ứng viên')}</th><th>{t('Trạng thái')}</th><th/></tr></thead><tbody>{jobs.map((row) => <tr key={row.id}><td><strong>{row.title}</strong><div className="small muted">{departments.get(row.department) ? recordLabel('hrm.department', departments.get(row.department)) : t('Chưa gắn phòng ban')}{positions.get(row.position) ? ` · ${recordLabel('hrm.position', positions.get(row.position))}` : ''}</div></td><td>{hiredFor(row.id)} / {row.headcount ?? '∞'} {t('đã tuyển')}</td><td>{statusLabel(row.status)}</td><td>{row.status === 'open' && can('recruitment.job_opening.closed') && <button className="btn btn-secondary btn-sm" disabled={Boolean(busy) || applications.some((item) => item.job === row.id && item.status === 'applied')} onClick={() => closeJob(row)}>{t('Đóng vị trí')}</button>}</td></tr>)}</tbody></table></div>}</section>
       <section className="card card-pad"><h2>{t('Hồ sơ ứng tuyển')}</h2>{loading ? <div className="skeleton" data-h="row"/> : !applications.length ? <div className="empty">{t('Chưa có hồ sơ ứng tuyển.')}</div> : <div className="table-wrap"><table className="table"><thead><tr><th>{t('Ứng viên / vị trí')}</th><th>{t('Vòng tuyển')}</th><th>{t('Trạng thái')}</th></tr></thead><tbody>{applications.map((row) => <tr {...selectableTableRowProps} key={row.id} aria-selected={selectedId === row.id} className={[selectedId === row.id ? 'selected' : '', 'u-pointer'].filter(Boolean).join(' ')} onClick={() => setSelectedId(row.id)} ><td><strong>{candidateById.get(row.candidate)?.name || row.candidate_name}</strong><div className="small muted">{jobById.get(row.job)?.title || t('Vị trí')}</div></td><td>{row.stage || t('Chưa phân loại')}</td><td>{statusLabel(row.status)}</td></tr>)}</tbody></table></div>}</section>

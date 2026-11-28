@@ -11,6 +11,24 @@ pub async fn validate_persistence(
 ) -> R<Vec<String>> {
     let mut errors = Vec::new();
     match action {
+        "created" | "updated" => {
+            let employee = document
+                .get("employee")
+                .and_then(Value::as_str)
+                .and_then(|id| Uuid::parse_str(id).ok());
+            let Some(employee) = employee else {
+                return Ok(vec!["Đề nghị chi phí cần nhân viên hợp lệ".into()]);
+            };
+            let row = tx
+                .query_opt(
+                    "SELECT status FROM hrm__employee WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                    &[&tenant.id, &employee],
+                )
+                .await?;
+            if !row.is_some_and(|row| row.get::<_, String>(0) == "active") {
+                errors.push("Chỉ được lập đề nghị chi cho nhân viên đang làm việc".into());
+            }
+        }
         "submitted" => {
             validate_expense_accounts(tx, tenant, document, &mut errors).await?;
             let employee = document

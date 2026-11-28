@@ -109,6 +109,70 @@ pub async fn validate_persistence(
                 Ok(vec!["Chỉ chốt kỳ thu sau khi hóa đơn kế toán nguồn đã thanh toán".into()])
             }
         }
+        ("plan", "removed") => {
+            let Some(id) = document
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|value| Uuid::parse_str(value).ok())
+            else {
+                return Ok(Vec::new());
+            };
+            tx.query_opt(
+                "SELECT id FROM subscription__plan WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+                &[&tenant.id, &id],
+            )
+            .await?;
+            if tx
+                .query_opt(
+                    "SELECT 1 FROM subscription__subscription WHERE tenant_id = $1 AND plan = $2 LIMIT 1 FOR UPDATE",
+                    &[&tenant.id, &id],
+                )
+                .await?
+                .is_some()
+            {
+                return Ok(vec!["Gói thuê bao đang được sử dụng nên không thể xóa".into()]);
+            }
+            Ok(Vec::new())
+        }
+        ("subscription", "created" | "updated") => {
+            let mut errors = Vec::new();
+            let Some(plan) = document
+                .get("plan")
+                .and_then(Value::as_str)
+                .and_then(|value| Uuid::parse_str(value).ok())
+            else {
+                return Ok(vec!["Thuê bao cần gói dịch vụ hợp lệ".into()]);
+            };
+            if tx
+                .query_opt(
+                    "SELECT id FROM subscription__plan WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                    &[&tenant.id, &plan],
+                )
+                .await?
+                .is_none()
+            {
+                errors.push("Gói thuê bao không tồn tại trong doanh nghiệp".into());
+            }
+            let Some(party) = document
+                .get("party")
+                .and_then(Value::as_str)
+                .and_then(|value| Uuid::parse_str(value).ok())
+            else {
+                errors.push("Thuê bao cần khách hàng hợp lệ".into());
+                return Ok(errors);
+            };
+            if tx
+                .query_opt(
+                    "SELECT id FROM master_data__party WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                    &[&tenant.id, &party],
+                )
+                .await?
+                .is_none()
+            {
+                errors.push("Khách hàng của thuê bao không tồn tại trong doanh nghiệp".into());
+            }
+            Ok(errors)
+        }
         ("subscription", "removed") => {
             let Some(id) = document
                 .get("id")
