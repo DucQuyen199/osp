@@ -3,7 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 
 const extensions = new Set(['.ts', '.tsx', '.mts', '.cts']);
-const ignored = new Set(['node_modules', 'target', 'client-dist', 'dist', 'build', '.git']);
+const ignored = new Set(['node_modules', 'target', 'client-dist', 'dist', 'build', '.git', 'client']);
 const found = [];
 
 async function scan(directory) {
@@ -26,8 +26,8 @@ async function scan(directory) {
 await scan('.');
 
 if (found.length) {
-  console.error(`TypeScript source files are not allowed:\n${found.sort().join('\n')}`);
+  console.error(`TypeScript source files are not allowed outside client/:\n${found.sort().join('\n')}`);
   process.exitCode = 1;
 } else {
-  console.log('TypeScript source scan: no .ts/.tsx/.mts/.cts files found.');
+  console.log('Non-client TypeScript scan: no .ts/.tsx/.mts/.cts files found outside client/.');
 }

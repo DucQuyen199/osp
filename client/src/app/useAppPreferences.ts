@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { formatLocale, setFormatLocale, setUiLocale, uiLocale } from '../lib/i18n.js';
+import { formatLocale, setFormatLocale, setUiLocale, uiLocale } from '../lib/i18n.ts';
 
-export default function useAppPreferences(onError) {
+export default function useAppPreferences(onError: (message: string) => void) {
   const [theme, setTheme] = useState(() => {
     try { return localStorage.getItem('osp.theme') || ''; } catch { return ''; }
   });
@@ -16,27 +16,27 @@ export default function useAppPreferences(onError) {
     document.documentElement.lang = interfaceLanguage === 'en-US' ? 'en' : 'vi';
   }, [interfaceLanguage]);
 
-  function toggleTheme() {
+  function toggleTheme(): void {
     const next = (document.documentElement.dataset.theme || 'light') === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
     try { localStorage.setItem('osp.theme', next); } catch { /* theme remains active in memory */ }
     setTheme(next);
   }
 
-  function changeNumberLocale(next) {
+  function changeNumberLocale(next: string): void {
     setFormatLocale(next);
     setNumberLocale(next);
     try { localStorage.setItem('osp.formatLocale', next); } catch { /* preference remains active in memory */ }
   }
 
-  async function changeInterfaceLanguage(next) {
+  async function changeInterfaceLanguage(next: string): Promise<void> {
     try {
       if (!await setUiLocale(next)) return;
     } catch {
       onError('Không tải được dữ liệu ngôn ngữ.');
       return;
     }
-    setInterfaceLanguage(next);
+    setInterfaceLanguage(next as 'vi-VN' | 'en-US');
     try { localStorage.setItem('osp.uiLocale', next); } catch { /* preference remains active in memory */ }
   }
 

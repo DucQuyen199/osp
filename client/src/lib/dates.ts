@@ -1,14 +1,14 @@
-const validTimeZone = (zone) => {
+const validTimeZone = (zone: unknown): zone is string => {
   if (typeof zone !== 'string' || !zone.trim()) return false;
   try { new Intl.DateTimeFormat('en-US', { timeZone: zone }).format(); return true; } catch { return false; }
 };
 
 export let businessTimezone = 'UTC';
-export const setBusinessTimezone = (zone) => {
+export const setBusinessTimezone = (zone: unknown): void => {
   if (validTimeZone(zone)) businessTimezone = zone;
 };
 
-export const localDate = (date = new Date()) => {
+export const localDate = (date: Date = new Date()): string => {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: businessTimezone, year: 'numeric', month: '2-digit', day: '2-digit',
   }).formatToParts(date);
@@ -16,19 +16,19 @@ export const localDate = (date = new Date()) => {
   return `${values.year}-${values.month}-${values.day}`;
 };
 
-export const localMonth = (date = new Date()) => localDate(date).slice(0, 7);
+export const localMonth = (date: Date = new Date()): string => localDate(date).slice(0, 7);
 
-const businessDateTimeParts = (date) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+const businessDateTimeParts = (date: Date): Record<string, string> => Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
   timeZone: businessTimezone, year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 }).formatToParts(date).map(({ type, value }) => [type, value]));
 
-export const localDateTime = (date = new Date()) => {
+export const localDateTime = (date: Date = new Date()): string => {
   const parts = businessDateTimeParts(date);
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 };
 
-export const localTime = (date = new Date()) => {
+export const localTime = (date: Date = new Date()): string => {
   const parts = businessDateTimeParts(date);
   return `${parts.hour}:${parts.minute}`;
 };
@@ -36,7 +36,7 @@ export const localTime = (date = new Date()) => {
 // Convert a datetime-local value interpreted in the tenant's business timezone
 // to an ISO instant. For a repeated time at the end of DST, choose the earlier
 // occurrence; reject a wall time skipped by the spring DST transition.
-export const localDateTimeToIso = (value) => {
+export const localDateTimeToIso = (value: string): string => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return '';
   const [date, time] = value.split('T');
   const [year, month, day] = date.split('-').map(Number);
@@ -47,7 +47,7 @@ export const localDateTimeToIso = (value) => {
   const wallTime = wallDate.getTime();
   if (!Number.isFinite(wallTime) || new Date(wallTime).toISOString().slice(0, 16) !== value) return '';
 
-  const offsets = new Set();
+  const offsets = new Set<number>();
   for (const hours of [-36, -12, 0, 12, 36]) {
     const probe = new Date(wallTime + hours * 60 * 60 * 1000);
     const parts = businessDateTimeParts(probe);
@@ -57,11 +57,11 @@ export const localDateTimeToIso = (value) => {
   const matches = [...offsets]
     .map((offset) => new Date(wallTime - offset))
     .filter((candidate) => localDateTime(candidate) === value)
-    .sort((left, right) => left - right);
+    .sort((left, right) => left.getTime() - right.getTime());
   return matches[0]?.toISOString() || '';
 };
 
-export const addCalendarDays = (value, days) => {
+export const addCalendarDays = (value: string, days: number): string => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isInteger(days)) return '';
   const date = new Date(`${value}T00:00:00.000Z`);
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return '';
@@ -70,7 +70,7 @@ export const addCalendarDays = (value, days) => {
   return date.toISOString().slice(0, 10);
 };
 
-export const addCalendarMonths = (value, months) => {
+export const addCalendarMonths = (value: string, months: number): string => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isInteger(months)) return '';
   const original = new Date(`${value}T00:00:00.000Z`);
   if (Number.isNaN(original.getTime()) || original.toISOString().slice(0, 10) !== value) return '';

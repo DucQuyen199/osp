@@ -1,6 +1,4 @@
-// Static workbench URLs have one canonical mapping shared by the URL parser
-// and the navigation. Dynamic routes (records, reports, settings) stay explicit.
-export const WORKBENCH_ROUTES = Object.freeze({
+export const WORKBENCH_ROUTES: Record<string, string> = Object.freeze({
   events: 'events', pos: 'pos-terminal', clinic: 'clinic-workbench', pharmacy: 'pharmacy-workbench',
   education: 'education-workbench', lms: 'lms-workbench', quality: 'quality-workbench',
   communications: 'communication-workbench', payments: 'payments-workbench',
@@ -26,14 +24,14 @@ export const WORKBENCH_ROUTES = Object.freeze({
   restaurant: 'restaurant-service', wholesale: 'wholesale-sales-desk',
 });
 
-export const workbenchHref = (path) => Object.hasOwn(WORKBENCH_ROUTES, path) ? `#/${path}` : '#/not-found';
+export const workbenchHref = (path: string): string => Object.hasOwn(WORKBENCH_ROUTES, path) ? `#/${path}` : '#/not-found';
 
-export const recordHref = (qname, id) => {
+export const recordHref = (qname: string, id: string): string => {
   const separator = qname.indexOf('.');
   return `#/e/${qname.slice(0, separator)}/${qname.slice(separator + 1)}/${id}`;
 };
 
-export const listHref = (qname) => {
+export const listHref = (qname: string): string => {
   const separator = qname.indexOf('.');
   return `#/e/${qname.slice(0, separator)}/${qname.slice(separator + 1)}`;
 };

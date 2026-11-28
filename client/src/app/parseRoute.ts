@@ -1,6 +1,7 @@
-import { WORKBENCH_ROUTES } from '../lib/routes.js';
+import { WORKBENCH_ROUTES } from '../lib/routes.ts';
+import type { RouteState } from '../types/erp.ts';
 
-export function parseRoute(hash = location.hash) {
+export function parseRoute(hash = location.hash): RouteState {
   const parts = hash.split('?')[0].replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   const [a, b, c, d] = parts;
   if (!a) return { name: 'home' };

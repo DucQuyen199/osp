@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { absDecimal, addDecimals, compareDecimals, minDecimal, roundDecimal, subtractDecimals } from '../client/src/lib/decimal.js';
+import { absDecimal, addDecimals, compareDecimals, minDecimal, roundDecimal, subtractDecimals } from '../client/src/lib/decimal.ts';
 
 test('decimal addition and subtraction avoid binary floating point drift', () => {
   assert.equal(addDecimals(['0.1', 0.2]), '0.3');

@@ -1,15 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
-import Icon from './Icon.jsx';
-import { uiText } from '../lib/i18n.js';
+import Icon from './Icon.tsx';
+import { uiText } from '../lib/i18n.ts';
+import type { UserInfo } from '../types/erp.ts';
 
-export default function AccountMenu({ user, interfaceLanguage, numberLocale, onInterfaceLanguageChange, onNumberLocaleChange, onLogout }) {
+interface AccountMenuProps {
+  user: UserInfo;
+  interfaceLanguage: string;
+  numberLocale: string;
+  onInterfaceLanguageChange: (locale: string) => void;
+  onNumberLocaleChange: (locale: string) => void;
+  onLogout: () => void;
+}
+
+export default function AccountMenu({
+  user,
+  interfaceLanguage,
+  numberLocale,
+  onInterfaceLanguageChange,
+  onNumberLocaleChange,
+  onLogout,
+}: AccountMenuProps) {
   const [open, setOpen] = useState(false);
-  const toggleRef = useRef(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const initials = (user.name || '?').split(' ').slice(-2).map((part) => part[0]).join('').toUpperCase();
 
   useEffect(() => {
     if (!open) return undefined;
-    const closeOnEscape = (event) => {
+    const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       setOpen(false);
       toggleRef.current?.focus();

@@ -1,8 +1,15 @@
-// Trạng thái ứng dụng: metadata tenant, tra cứu entity, quyền phía client (chỉ để ẩn/hiện nút; máy chủ luôn kiểm tra lại), cache tham chiếu.
-import { api, dataPath, onDataMutation, session, tenantPath } from './api.js';
-import { fieldLabel, setBaseCurrency } from './i18n.js';
+import { api, dataPath, onDataMutation, session, tenantPath } from './api.ts';
+import { fieldLabel, setBaseCurrency } from './i18n.ts';
+import type { EntityDef, EntityField, IndependentReadResult, ListResponse, ModuleMeta, RecordRow, TenantMeta, UserInfo } from '../types/erp.ts';
 
-export const app = {
+export interface AppState {
+  meta: TenantMeta | null;
+  user: UserInfo | null;
+  summary: Record<string, unknown>;
+  entities: Map<string, { def: EntityDef; module: ModuleMeta }>;
+}
+
+export const app: AppState = {
   meta: null,
   user: null,
   summary: {},
@@ -10,23 +17,23 @@ export const app = {
 };
 
 let revision = 0;
-const appListeners = new Set();
+const appListeners = new Set<() => void>();
 
-export function subscribeAppState(listener) {
+export function subscribeAppState(listener: () => void): () => void {
   appListeners.add(listener);
-  return () => appListeners.delete(listener);
+  return () => { appListeners.delete(listener); };
 }
 
-export function getAppStateRevision() {
+export function getAppStateRevision(): number {
   return revision;
 }
 
-export function publishAppState() {
+export function publishAppState(): void {
   revision += 1;
   for (const listener of appListeners) listener();
 }
 
-export function resetAppState() {
+export function resetAppState(): void {
   app.meta = null;
   app.user = null;
   app.summary = {};
@@ -35,22 +42,25 @@ export function resetAppState() {
   publishAppState();
 }
 
-export async function loadMeta() {
+export async function loadMeta(): Promise<TenantMeta> {
   const s = session.current();
-  const [meta, me] = await Promise.all([api(tenantPath('/meta')), api('/api/auth/me')]);
+  const [meta, me] = await Promise.all([
+    api<TenantMeta>(tenantPath('/meta')),
+    api<{ user: UserInfo }>('/api/auth/me'),
+  ]);
   app.meta = meta;
   setBaseCurrency(meta.settings?.baseCurrency || 'VND');
   app.user = me.user;
   app.entities.clear();
   for (const m of meta.modules) for (const e of m.entities) app.entities.set(`${m.id}.${e.name}`, { def: e, module: m });
-  s.tenantName = meta.name;
+  if (s) s.tenantName = meta.name;
   publishAppState();
   return meta;
 }
 
-export async function loadSummary() {
+export async function loadSummary(): Promise<Record<string, unknown>> {
   try {
-    app.summary = await api(tenantPath('/summary'));
+    app.summary = await api<Record<string, unknown>>(tenantPath('/summary'));
   } catch {
     app.summary = {};
   }
@@ -58,22 +68,24 @@ export async function loadSummary() {
   return app.summary;
 }
 
-export const entity = (qname) => app.entities.get(qname)?.def;
-export const moduleOf = (qname) => app.entities.get(qname)?.module;
+export const entity = (qname: string): EntityDef | undefined => app.entities.get(qname)?.def;
+export const moduleOf = (qname: string): ModuleMeta | undefined => app.entities.get(qname)?.module;
 
 /** Tên hiển thị của entity theo thuật ngữ ngành (ví dụ "Bệnh nhân" thay cho "Đối tác"). */
-export const entityLabel = (qname) => app.meta?.terminology?.[qname] || entity(qname)?.label || qname;
+export const entityLabel = (qname: string): string => app.meta?.terminology?.[qname] || entity(qname)?.label || qname;
 
-export function fieldLabelOf(qname, name) {
+export function fieldLabelOf(qname: string, name: string): string {
   // Thuật ngữ của ngành áp dụng cho trường tham chiếu tới entity có tên riêng ("party" -> "Bệnh nhân")
   const def = entity(qname);
   const f = def?.fields.find((x) => x.name === name);
-  if (f?.type === 'ref' && app.meta?.terminology?.[f.ref] && (name === 'party' || name === f.ref.split('.')[1])) return app.meta.terminology[f.ref];
+  if (f?.type === 'ref' && f.ref && app.meta?.terminology?.[f.ref] && (name === 'party' || name === f.ref.split('.')[1])) {
+    return app.meta.terminology[f.ref];
+  }
   return fieldLabel(name);
 }
 
 // ───── Quyền phía client ─────
-function permMatch(pattern, perm) {
+function permMatch(pattern: string, perm: string): boolean {
   if (pattern === '*') return true;
   const p = pattern.split('.');
   const q = perm.split('.');
@@ -87,15 +99,16 @@ function permMatch(pattern, perm) {
   }
   return p.length === q.length;
 }
-export function can(perm) {
+
+export function can(perm: string): boolean {
   const roles = app.user?.roles || [];
   return roles.some((r) => (app.meta?.roles?.[r]?.permissions || []).some((p) => permMatch(p, perm)));
 }
-export const isAdmin = () => can('tenant.admin');
+export const isAdmin = (): boolean => can('tenant.admin');
 
 // ───── Hiển thị bản ghi tham chiếu ─────
 const LABEL_FIELDS = ['name', 'title', 'subject', 'sku', 'code', 'number', 'plate', 'period', 'memo', 'reading'];
-export function recordLabel(qname, rec) {
+export function recordLabel(qname: string, rec: RecordRow | null | undefined): string {
   if (!rec) return '—';
   const def = entity(qname);
   const f = LABEL_FIELDS.find((k) => rec[k] != null && rec[k] !== '' && def?.fields.some((x) => x.name === k));
@@ -105,14 +118,21 @@ export function recordLabel(qname, rec) {
 }
 
 const REF_CACHE_TTL_MS = 30_000;
-const refCache = new Map(); // qname -> { promise, value, loadedAt, settled }
-const refVersions = new Map();
-export async function loadAll(qname, filters = {}) {
-  const rows = [];
+interface RefCacheEntry {
+  promise: Promise<Map<string, RecordRow>> | null;
+  value: Map<string, RecordRow> | null;
+  loadedAt: number;
+  settled: boolean;
+}
+const refCache = new Map<string, RefCacheEntry>();
+const refVersions = new Map<string, number>();
+
+export async function loadAll<T = RecordRow>(qname: string, filters: Record<string, string> = {}): Promise<T[]> {
+  const rows: T[] = [];
   let offset = 0;
   for (;;) {
     const query = new URLSearchParams({ ...filters, limit: '1000', offset: String(offset) });
-    const response = await api(`${dataPath(qname)}?${query}`);
+    const response = await api<ListResponse<T>>(`${dataPath(qname)}?${query}`);
     const items = Array.isArray(response?.items) ? response.items : [];
     rows.push(...items);
     offset += items.length;
@@ -122,37 +142,40 @@ export async function loadAll(qname, filters = {}) {
   return rows;
 }
 
-export async function loadAllResponse(qname, filters = {}) {
-  const items = await loadAll(qname, filters);
+export async function loadAllResponse<T = RecordRow>(qname: string, filters: Record<string, string> = {}): Promise<ListResponse<T>> {
+  const items = await loadAll<T>(qname, filters);
   return { items, total: items.length };
 }
 
 /** Load unrelated feature datasets concurrently without letting one failed request erase the others. */
-export async function loadIndependentData(reads, fallbacks = {}) {
-  const entries = Object.entries(reads);
+export async function loadIndependentData<T extends Record<string, any>>(
+  reads: { [K in keyof T]: Promise<T[K]> },
+  fallbacks: Partial<T> = {},
+): Promise<IndependentReadResult<T>> {
+  const entries = Object.entries(reads) as Array<[keyof T, Promise<T[keyof T]>]>;
   const results = await Promise.allSettled(entries.map(([, request]) => request));
-  const data = {};
-  const errors = [];
+  const data = {} as T;
+  const errors: unknown[] = [];
   entries.forEach(([key], index) => {
     const result = results[index];
     if (result.status === 'fulfilled') data[key] = result.value;
     else {
-      data[key] = fallbacks[key];
+      data[key] = fallbacks[key] as T[keyof T];
       errors.push(result.reason);
     }
   });
   return { data, errors };
 }
 
-export function loadRefs(qname) {
+export function loadRefs(qname: string): Promise<Map<string, RecordRow>> {
   const cached = refCache.get(qname);
-  if (cached && (!cached.settled || Date.now() - cached.loadedAt < REF_CACHE_TTL_MS)) {
+  if (cached?.promise && (!cached.settled || Date.now() - cached.loadedAt < REF_CACHE_TTL_MS)) {
     return cached.promise;
   }
 
   const version = refVersions.get(qname) || 0;
-  const entry = { promise: null, value: null, loadedAt: 0, settled: false };
-  entry.promise = loadAll(qname)
+  const entry: RefCacheEntry = { promise: null, value: null, loadedAt: 0, settled: false };
+  entry.promise = loadAll<RecordRow>(qname)
     .then((rows) => {
       const records = new Map(rows.map((row) => [row.id, row]));
       entry.settled = true;
@@ -173,7 +196,8 @@ export function loadRefs(qname) {
   refCache.set(qname, entry);
   return entry.promise;
 }
-export function invalidateRefs(qname) {
+
+export function invalidateRefs(qname?: string): void {
   if (qname) {
     refVersions.set(qname, (refVersions.get(qname) || 0) + 1);
     refCache.delete(qname);
@@ -183,14 +207,14 @@ export function invalidateRefs(qname) {
   refCache.clear();
 }
 onDataMutation(invalidateRefs);
-export const resetCaches = () => invalidateRefs();
+export const resetCaches = (): void => invalidateRefs();
 
 // ───── Chọn cột hiển thị cho danh sách ─────
-export function listColumns(def, max = 6) {
+export function listColumns(def: EntityDef, max = 6): EntityField[] {
   const visibleFields = def.fields.filter((f) => !f.system);
   const names = visibleFields.map((f) => f.name);
   const lead = ['name', 'title', 'subject', 'sku', 'code', 'number', 'plate'].find((k) => names.includes(k));
-  const order = [];
+  const order: string[] = [];
   if (lead) order.push(lead);
   const skip = new Set(['text', 'json']);
   for (const f of visibleFields) {
@@ -204,5 +228,5 @@ export function listColumns(def, max = 6) {
   const cols = order.slice(0, max);
   // Luôn đưa trạng thái lên hiển thị
   if (def.states && !cols.includes(def.states.field)) cols[cols.length - 1] = def.states.field;
-  return cols.map((n) => visibleFields.find((f) => f.name === n));
+  return cols.map((n) => visibleFields.find((f) => f.name === n)).filter((f): f is EntityField => Boolean(f));
 }

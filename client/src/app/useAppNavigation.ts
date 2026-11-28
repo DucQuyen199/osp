@@ -6,7 +6,7 @@ const NAV_FOCUSABLE = '#nav a[href], #nav summary, #nav button:not([disabled])';
 export default function useAppNavigation() {
   const [open, setOpen] = useState(false);
   const [mobile, setMobile] = useState(() => window.matchMedia(MOBILE_NAV_QUERY).matches);
-  const toggleRef = useRef(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
   const close = useCallback((restoreFocus = false) => {
     setOpen(false);
@@ -27,19 +27,19 @@ export default function useAppNavigation() {
 
   useEffect(() => {
     if (!mobile || !open) return;
-    [...document.querySelectorAll(NAV_FOCUSABLE)]
+    [...document.querySelectorAll<HTMLElement>(NAV_FOCUSABLE)]
       .find((element) => element.getClientRects().length > 0)?.focus();
   }, [mobile, open]);
 
   useEffect(() => {
     if (!mobile || !open) return undefined;
-    const keepFocusInNavigation = (event) => {
+    const keepFocusInNavigation = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         close(true);
         return;
       }
       if (event.key !== 'Tab') return;
-      const focusable = [...document.querySelectorAll(NAV_FOCUSABLE)]
+      const focusable = [...document.querySelectorAll<HTMLElement>(NAV_FOCUSABLE)]
         .filter((element) => element.getClientRects().length > 0);
       if (!focusable.length) return;
       const first = focusable[0];

@@ -1,25 +1,43 @@
-﻿import { useMemo, useState } from 'react';
-import Icon from './Icon.jsx';
-import { entityLabel } from '../lib/state.js';
-import { uiText } from '../lib/i18n.js';
-import { listHref } from '../lib/routes.js';
+import { useMemo, useState } from 'react';
+import Icon from './Icon.tsx';
+import { entityLabel } from '../lib/state.ts';
+import { uiText } from '../lib/i18n.ts';
+import { listHref } from '../lib/routes.ts';
+import type { TenantMeta } from '../types/erp.ts';
 
-export default function GlobalSearch({ meta, onNavigate }) {
+interface GlobalSearchProps {
+  meta: TenantMeta;
+  onNavigate: () => void;
+}
+
+interface SearchMatch {
+  href: string;
+  title: string;
+  sub: string;
+  icon: string;
+}
+
+export default function GlobalSearch({ meta, onNavigate }: GlobalSearchProps) {
   const [query, setQuery] = useState('');
-  const matches = useMemo(() => {
+  const matches = useMemo<SearchMatch[]>(() => {
     const q = query.trim().toLowerCase();
     if (!q || !meta) return [];
-    const found = [];
+    const found: SearchMatch[] = [];
     for (const mod of meta.modules) {
-      if (uiText(mod.name).toLowerCase().includes(q) || mod.name.toLowerCase().includes(q) || mod.id.includes(q)) found.push({ href: `#/m/${mod.id}`, title: uiText(mod.name), sub: `${mod.entities.length} ${uiText('loại dữ liệu')}`, icon: 'grid' });
+      if (uiText(mod.name).toLowerCase().includes(q) || mod.name.toLowerCase().includes(q) || mod.id.includes(q)) {
+        found.push({ href: `#/m/${mod.id}`, title: uiText(mod.name), sub: `${mod.entities.length} ${uiText('loại dữ liệu')}`, icon: 'grid' });
+      }
       for (const entity of mod.entities) {
         const qname = `${mod.id}.${entity.name}`;
         const label = entityLabel(qname);
-        if (uiText(label).toLowerCase().includes(q) || label.toLowerCase().includes(q) || entity.name.includes(q)) found.push({ href: listHref(qname), title: uiText(label), sub: uiText(mod.name), icon: 'list' });
+        if (uiText(label).toLowerCase().includes(q) || label.toLowerCase().includes(q) || entity.name.includes(q)) {
+          found.push({ href: listHref(qname), title: uiText(label), sub: uiText(mod.name), icon: 'list' });
+        }
       }
     }
     return found.slice(0, 8);
   }, [query, meta]);
+
   return <div className="global-search">
     <Icon name="search" />
     <input className="input global-search-input" type="search" placeholder={uiText('Tìm module hoặc dữ liệu…')} aria-label={uiText('Tìm module hoặc dữ liệu')} aria-keyshortcuts="Control+K Meta+K" value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -35,5 +53,3 @@ export default function GlobalSearch({ meta, onNavigate }) {
     </>}
   </div>;
 }
-
-

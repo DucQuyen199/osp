@@ -1,14 +1,22 @@
-import { Component } from 'react';
-import { uiText } from '../lib/i18n.js';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { uiText } from '../lib/i18n.ts';
 
-export default class RouteErrorBoundary extends Component {
-  state = { error: null };
+interface RouteErrorBoundaryProps {
+  children: ReactNode;
+}
 
-  static getDerivedStateFromError(error) {
+interface RouteErrorBoundaryState {
+  error: Error | null;
+}
+
+export default class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBoundaryState> {
+  state: RouteErrorBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): RouteErrorBoundaryState {
     return { error };
   }
 
-  componentDidCatch(error, info) {
+  componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('Route failed to render', error, info.componentStack);
   }
 

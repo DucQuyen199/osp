@@ -9,7 +9,7 @@ async function visit(directory) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
       await visit(path);
-    } else if (entry.isFile() && entry.name.endsWith('.jsx')) {
+    } else if (entry.isFile() && (entry.name.endsWith('.tsx') || entry.name.endsWith('.jsx'))) {
       const source = await readFile(path, 'utf8');
       const pattern = /(?<![\w-])style\s*=/g;
       let match;

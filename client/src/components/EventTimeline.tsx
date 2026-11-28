@@ -1,11 +1,17 @@
 import React from 'react';
-import { eventTitle, moduleName } from '../lib/events.js';
-import { fmtAgo, fmtTime, uiText } from '../lib/i18n.js';
-import { entity } from '../lib/state.js';
-import { recordHref } from '../lib/routes.js';
+import { eventTitle, moduleName } from '../lib/events.ts';
+import { fmtAgo, fmtTime, uiText } from '../lib/i18n.ts';
+import { entity } from '../lib/state.ts';
+import { recordHref } from '../lib/routes.ts';
+import type { BusinessEvent } from '../types/erp.ts';
+
+interface EventTimelineProps {
+  events: BusinessEvent[];
+  currentId?: string;
+}
 
 /** Shared renderer for a business record's cross-module event history. */
-export default function EventTimeline({ events, currentId }) {
+export default function EventTimeline({ events, currentId }: EventTimelineProps) {
   if (!events.length) return <div className="empty"><h3>{uiText('Chưa có sự kiện')}</h3><p>{uiText('Các bước liên mô-đun sẽ xuất hiện tại đây.')}</p></div>;
   return <ol className="timeline" aria-label={uiText('Chuỗi sự kiện')}>
     {events.map((event) => {
@@ -23,7 +29,7 @@ export default function EventTimeline({ events, currentId }) {
         </div>
         {effects.length > 0 && <div className="tl-effects">{effects.map((effect, index) =>
           <span key={`${event.id}:${index}`} className={`effect ${effect.outcome === 'ok' ? 'ok' : 'error'}`} title={effect.detail || ''}>
-            {effect.outcome === 'ok' ? '✓' : '×'} {uiText(moduleName(effect.module))}{effect.outcome === 'error' ? `: ${uiText(effect.detail)}` : ''}
+            {effect.outcome === 'ok' ? '✓' : '×'} {uiText(moduleName(effect.module))}{effect.outcome === 'error' ? `: ${uiText(effect.detail || '')}` : ''}
           </span>)}
         </div>}
       </li>;

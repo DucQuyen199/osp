@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import AuthPage from '../features/auth/AuthPage.jsx';
-import PageRouter from './PageRouter.jsx';
-import { parseRoute } from './parseRoute.js';
-import GlobalSearch from '../components/GlobalSearch.jsx';
-import Icon from '../components/Icon.jsx';
-import Sidebar from '../components/Sidebar.jsx';
-import AccountMenu from '../components/AccountMenu.jsx';
-import useAppNavigation from './useAppNavigation.js';
-import useAppPreferences from './useAppPreferences.js';
-import { api, onUnauthorized, session } from '../lib/api.js';
-import { setBusinessTimezone } from '../lib/dates.js';
-import { enhanceScrollableRegions } from '../lib/scrollableRegions.js';
-import { ensureUiTranslations, uiLocale, uiText } from '../lib/i18n.js';
-import { app, getAppStateRevision, loadMeta, loadSummary, publishAppState, resetAppState, subscribeAppState } from '../lib/state.js';
+import AuthPage from '../features/auth/AuthPage';
+import PageRouter from './PageRouter.tsx';
+import { parseRoute } from './parseRoute.ts';
+import GlobalSearch from '../components/GlobalSearch.tsx';
+import Icon from '../components/Icon.tsx';
+import Sidebar from '../components/Sidebar.tsx';
+import AccountMenu from '../components/AccountMenu.tsx';
+import useAppNavigation from './useAppNavigation.ts';
+import useAppPreferences from './useAppPreferences.ts';
+import { api, onUnauthorized, session } from '../lib/api.ts';
+import { setBusinessTimezone } from '../lib/dates.ts';
+import { enhanceScrollableRegions } from '../lib/scrollableRegions.ts';
+import { ensureUiTranslations, uiLocale, uiText } from '../lib/i18n.ts';
+import { app, getAppStateRevision, loadMeta, loadSummary, publishAppState, resetAppState, subscribeAppState } from '../lib/state.ts';
+
 export default function App() {
   useSyncExternalStore(subscribeAppState, getAppStateRevision, getAppStateRevision);
   const [route, setRoute] = useState(() => parseRoute());
@@ -22,7 +23,6 @@ export default function App() {
   const { theme, numberLocale, interfaceLanguage, toggleTheme, changeNumberLocale, changeInterfaceLanguage } = useAppPreferences(setError);
   const meta = app.meta;
   const user = app.user;
-
 
   useEffect(() => {
     if (!ready || !meta || !user) return undefined;
@@ -36,10 +36,10 @@ export default function App() {
       setBusinessTimezone(loaded.settings?.businessTimezone || 'UTC');
       setError('');
       setRoute(parseRoute());
-    } catch (reason) {
+    } catch (reason: any) {
       session.clear();
       resetAppState();
-      setError(reason.message || 'Không tải được dữ liệu doanh nghiệp.');
+      setError(reason?.message || 'Không tải được dữ liệu doanh nghiệp.');
       setRoute({ name: 'login' });
     }
   }, []);
@@ -63,7 +63,7 @@ export default function App() {
       const params = new URLSearchParams(location.search);
       if (params.get('demo') && !session.current()) {
         try {
-          const response = await api('/api/demo', { method: 'POST', body: { vertical: params.get('demo') } });
+          const response = await api<{ tenantId: string; token: string }>('/api/demo', { method: 'POST', body: { vertical: params.get('demo') } });
           session.set({ tenantId: response.tenantId, token: response.token }, false);
           history.replaceState(null, '', `${location.pathname}#${params.get('go') || '/'}`);
           setRoute(parseRoute());
@@ -101,10 +101,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    const shortcut = (event) => {
+    const shortcut = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        document.querySelector('.global-search-input')?.focus();
+        document.querySelector<HTMLInputElement>('.global-search-input')?.focus();
       }
     };
     document.addEventListener('keydown', shortcut);
@@ -113,7 +113,7 @@ export default function App() {
 
   useEffect(() => {
     if (!ready || !session.current() || !meta || !user) return;
-    const heading = document.querySelector('#main h1');
+    const heading = document.querySelector<HTMLElement>('#main h1');
     const target = heading || document.getElementById('main');
     if (!target) return;
     if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
@@ -142,7 +142,7 @@ export default function App() {
         <AccountMenu user={user} interfaceLanguage={interfaceLanguage} numberLocale={numberLocale} onInterfaceLanguageChange={changeInterfaceLanguage} onNumberLocaleChange={changeNumberLocale} onLogout={logout} />
       </header>
       <Sidebar meta={meta} route={route} open={navOpen} mobile={mobileNav} onNavigate={closeNav} />
-      <main className="main" id="main" tabIndex="-1">
+      <main className="main" id="main" tabIndex={-1}>
       <PageRouter route={route} meta={meta} summary={app.summary} />
       </main>
     </div>
@@ -165,4 +165,3 @@ export function OfflineNotice() {
     {uiText('Đang ngoại tuyến. Dữ liệu nghiệp vụ không được lưu trên thiết bị; không thể ghi giao dịch cho đến khi kết nối lại.')}
   </div>;
 }
-

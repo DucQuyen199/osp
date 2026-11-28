@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 /** Returns a guard for async work so only the newest request may update component state. */
-export function useLatestRequest() {
+export function useLatestRequest(): () => () => boolean {
   const sequence = useRef(0);
 
   useEffect(() => () => { sequence.current += 1; }, []);

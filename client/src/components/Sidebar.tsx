@@ -1,15 +1,28 @@
-import Icon from './Icon.jsx';
-import { CATEGORY_ORDER, categoryLabel, uiText } from '../lib/i18n.js';
-import { can, entityLabel, isAdmin } from '../lib/state.js';
-import { listHref, workbenchHref } from '../lib/routes.js';
+import Icon from './Icon.tsx';
+import { CATEGORY_ORDER, categoryLabel, uiText } from '../lib/i18n.ts';
+import { can, entityLabel, isAdmin } from '../lib/state.ts';
+import { listHref, workbenchHref } from '../lib/routes.ts';
+import type { RouteState, TenantMeta } from '../types/erp.ts';
 
 const STANDARD_ROUTES = new Set(['home', 'events', 'not-found', 'module', 'entity', 'settings', 'login', 'signup', 'forgot-password', 'reset-password', 'verify-email']);
 
-export default function Sidebar({ meta, route, onNavigate, open, mobile }) {
+interface SidebarProps {
+  meta: TenantMeta;
+  route: RouteState;
+  onNavigate: () => void;
+  open: boolean;
+  mobile: boolean;
+}
+
+export default function Sidebar({ meta, route, onNavigate, open, mobile }: SidebarProps) {
   const workbenchOpen = !STANDARD_ROUTES.has(route.name);
-  const activeModule = route.name === 'module' ? route.module : route.name === 'entity' ? route.qname.split('.')[0] : null;
-  const link = (href, label, active, iconName) => <a key={href} className="nav-link" href={href} aria-current={active ? 'page' : undefined} onClick={onNavigate}>{iconName && <Icon name={iconName} />}{uiText(label)}</a>;
-  const groups = CATEGORY_ORDER.map((category) => [category, meta.modules.filter((module) => module.category === category)]).filter(([, items]) => items.length);
+  const activeModule = route.name === 'module' ? route.module : route.name === 'entity' ? route.qname?.split('.')[0] : null;
+  const link = (href: string, label: string, active: boolean, iconName?: string) => (
+    <a key={href} className="nav-link" href={href} aria-current={active ? 'page' : undefined} onClick={onNavigate}>
+      {iconName && <Icon name={iconName} />}{uiText(label)}
+    </a>
+  );
+  const groups = CATEGORY_ORDER.map((category) => [category, meta.modules.filter((module) => module.category === category)] as const).filter(([, items]) => items.length);
   return <nav className={`sidebar${open ? ' open' : ''}`} id="nav" aria-label={uiText('Điều hướng chính')} aria-hidden={mobile && !open ? 'true' : undefined} inert={mobile && !open}>
     {link('#/', 'Trang chủ', route.name === 'home', 'home')}
     {link('#/events', 'Dòng sự kiện', route.name === 'events', 'bolt')}
@@ -92,6 +105,3 @@ export default function Sidebar({ meta, route, onNavigate, open, mobile }) {
     {isAdmin() && <div className="nav-group"><div className="nav-title">{uiText('Quản trị')}</div>{link('#/settings', 'Cài đặt', route.name === 'settings', 'settings')}</div>}
   </nav>;
 }
-
-
-

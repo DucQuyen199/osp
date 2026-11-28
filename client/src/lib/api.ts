@@ -1,9 +1,13 @@
-// Client API + quản lý phiên. Token lưu sessionStorage (mất khi đóng tab) hoặc localStorage nếu chọn "ghi nhớ".
+import type { ApiRequestOptions, SessionInfo } from '../types/erp.ts';
 
 const KEY = 'osp.session';
 
 export class ApiError extends Error {
-  constructor(status, code, message, details) {
+  status: number;
+  code: string;
+  details: unknown;
+
+  constructor(status: number, code: string, message: string, details?: unknown) {
     super(message);
     this.status = status;
     this.code = code;
@@ -11,34 +15,35 @@ export class ApiError extends Error {
   }
 }
 
+let memory: SessionInfo | null = null;
+
 export const session = {
-  get() {
+  get(): SessionInfo | null {
     try {
-      return JSON.parse(sessionStorage.getItem(KEY) || localStorage.getItem(KEY) || 'null');
+      return JSON.parse(sessionStorage.getItem(KEY) || localStorage.getItem(KEY) || 'null') as SessionInfo | null;
     } catch {
       return null;
     }
   },
-  set(data, remember) {
+  set(data: SessionInfo, remember?: boolean): void {
     this.clear();
     try {
       (remember ? localStorage : sessionStorage).setItem(KEY, JSON.stringify(data));
     } catch { /* trình duyệt chặn lưu trữ: phiên chỉ sống trong bộ nhớ */ }
     memory = data;
   },
-  clear() {
+  clear(): void {
     memory = null;
     try { sessionStorage.removeItem(KEY); localStorage.removeItem(KEY); } catch { /* bỏ qua */ }
   },
-  current() {
+  current(): SessionInfo | null {
     return memory || this.get();
   },
 };
-let memory = null;
 
 // Quote number tokens whose precision JavaScript Number could round; leave strings
 // and ordinary numeric fields unchanged for existing UI consumers.
-function preservePreciseJsonNumbers(text) {
+function preservePreciseJsonNumbers(text: string): string {
   let output = '';
   let inString = false;
   let escaped = false;
@@ -87,23 +92,23 @@ function preservePreciseJsonNumbers(text) {
   return output;
 }
 
-function parseResponseJson(text) {
+function parseResponseJson(text: string): any {
   return JSON.parse(preservePreciseJsonNumbers(text));
 }
 
-const listeners = new Set();
-export const onUnauthorized = (fn) => {
+const listeners = new Set<() => void>();
+export const onUnauthorized = (fn: () => void): (() => void) => {
   listeners.add(fn);
-  return () => listeners.delete(fn);
+  return () => { listeners.delete(fn); };
 };
 
-const dataMutationListeners = new Set();
-export const onDataMutation = (fn) => {
+const dataMutationListeners = new Set<(qname: string) => void>();
+export const onDataMutation = (fn: (qname: string) => void): (() => void) => {
   dataMutationListeners.add(fn);
-  return () => dataMutationListeners.delete(fn);
+  return () => { dataMutationListeners.delete(fn); };
 };
 
-function notifyDataMutation(path) {
+function notifyDataMutation(path: string): void {
   const match = String(path).match(/^\/api\/t\/[^/?]+\/data\/([^/?]+)\/([^/?]+)/);
   if (!match) return;
   const qname = `${match[1]}.${match[2]}`;
@@ -112,7 +117,10 @@ function notifyDataMutation(path) {
   });
 }
 
-export async function api(path, { method = 'GET', body, token, raw = false, headers = {}, signal } = {}) {
+export async function api<T = any>(
+  path: string,
+  { method = 'GET', body, token, raw = false, headers = {}, signal }: ApiRequestOptions = {},
+): Promise<T> {
   const requestMethod = method.toUpperCase();
   const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(requestMethod);
   if (isWrite && typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -120,20 +128,20 @@ export async function api(path, { method = 'GET', body, token, raw = false, head
   }
   const s = session.current();
   const tok = token ?? s?.token;
-  const h = { ...headers };
+  const h: Record<string, string> = { ...headers };
   if (tok) h.authorization = `Bearer ${tok}`;
-  let payload = body;
+  let payload: BodyInit | undefined = body as BodyInit | undefined;
   if (body !== undefined && typeof body !== 'string') {
     const isRawBody = (typeof Blob !== 'undefined' && body instanceof Blob)
       || (typeof ArrayBuffer !== 'undefined' && body instanceof ArrayBuffer)
       || (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView(body));
-    if (isRawBody) payload = body;
+    if (isRawBody) payload = body as BodyInit;
     else {
       h['content-type'] = 'application/json';
       payload = JSON.stringify(body);
     }
   }
-  let res;
+  let res: Response;
   try {
     res = await fetch(path, { method: requestMethod, headers: h, body: payload, signal });
   } catch {
@@ -144,10 +152,10 @@ export async function api(path, { method = 'GET', body, token, raw = false, head
   }
   if (raw && res.ok) {
     if (isWrite) notifyDataMutation(path);
-    return res;
+    return res as unknown as T;
   }
   const text = await res.text();
-  let data = null;
+  let data: any = null;
   try { data = text ? parseResponseJson(text) : null; } catch { /* không phải JSON */ }
   if (!res.ok) {
     const e = data?.error || {};
@@ -155,13 +163,13 @@ export async function api(path, { method = 'GET', body, token, raw = false, head
     throw new ApiError(res.status, e.code || 'ERROR', e.message || `Lỗi ${res.status}`, e.details ?? data);
   }
   if (isWrite) notifyDataMutation(path);
-  return data;
+  return data as T;
 }
 
 /** Đường dẫn dữ liệu của tenant hiện tại */
-export const dataPath = (qname, id = '', action = '') => {
+export const dataPath = (qname: string, id = '', action = ''): string => {
   const s = session.current();
   const [m, e] = [qname.slice(0, qname.indexOf('.')), qname.slice(qname.indexOf('.') + 1)];
-  return `/api/t/${s.tenantId}/data/${m}/${e}${id ? `/${id}` : ''}${action ? `/${action}` : ''}`;
+  return `/api/t/${s?.tenantId || ''}/data/${m}/${e}${id ? `/${id}` : ''}${action ? `/${action}` : ''}`;
 };
-export const tenantPath = (suffix = '') => `/api/t/${session.current().tenantId}${suffix}`;
+export const tenantPath = (suffix = ''): string => `/api/t/${session.current()?.tenantId || ''}${suffix}`;

@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRoot = path.join(root, 'client', 'src');
-const globalDictionaryPath = path.join(root, 'client', 'src', 'lib', 'ui.en.js');
+const tsDictionaryPath = path.join(root, 'client', 'src', 'lib', 'ui.en.ts');
+const jsDictionaryPath = path.join(root, 'client', 'src', 'lib', 'ui.en.js');
+const globalDictionaryPath = fs.existsSync(tsDictionaryPath) ? tsDictionaryPath : jsDictionaryPath;
 
 function walk(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -49,7 +51,7 @@ const globalSource = fs.readFileSync(globalDictionaryPath, 'utf8');
 const globalKeys = dictionaryKeys(globalSource);
 const missing = new Map();
 
-for (const file of walk(sourceRoot).filter((candidate) => candidate.endsWith('.jsx'))) {
+for (const file of walk(sourceRoot).filter((candidate) => candidate.endsWith('.tsx') || candidate.endsWith('.jsx'))) {
   const source = fs.readFileSync(file, 'utf8');
   for (const key of callStrings(source, 'uiText')) addMissing(missing, file, key, [globalKeys]);
 
@@ -111,7 +113,7 @@ for (const file of walk(sourceRoot).filter((candidate) => candidate.endsWith('.j
     }
   }
 
-  const imports = [...source.matchAll(/import\s+(\w+)\s+from\s+['"](\.\/[^'"]+\.en\.js)['"]/g)];
+  const imports = [...source.matchAll(/import\s+(\w+)\s+from\s+['"](\.\/[^'"]+\.en\.(?:ts|js))['"]/g)];
   for (const [, name, relativePath] of imports) {
     if (!source.includes(`uiTextWith(text, ${name})`)) continue;
     const dictionaryPath = path.resolve(path.dirname(file), relativePath);

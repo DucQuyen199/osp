@@ -1,4 +1,11 @@
-function decimalParts(value) {
+import type { DecimalLike } from '../types/erp.ts';
+
+interface DecimalParts {
+  coefficient: bigint;
+  scale: number;
+}
+
+function decimalParts(value: DecimalLike | null | undefined): DecimalParts {
   const text = String(value ?? '0').trim();
   const match = text.match(/^([+-]?)(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);
   if (!match) throw new TypeError(`Invalid decimal value: ${text}`);
@@ -14,7 +21,7 @@ function decimalParts(value) {
   return { coefficient, scale };
 }
 
-function decimalText(coefficient, scale) {
+function decimalText(coefficient: bigint, scale: number): string {
   if (coefficient === 0n) return '0';
   const negative = coefficient < 0n;
   let digits = (negative ? -coefficient : coefficient).toString();
@@ -26,12 +33,12 @@ function decimalText(coefficient, scale) {
   return `${negative ? '-' : ''}${digits}`;
 }
 
-export function normalizeDecimal(value) {
+export function normalizeDecimal(value: DecimalLike | null | undefined): string {
   const { coefficient, scale } = decimalParts(value);
   return decimalText(coefficient, scale);
 }
 
-function combine(left, right, subtract = false) {
+function combine(left: DecimalLike | null | undefined, right: DecimalLike | null | undefined, subtract = false): string {
   const a = decimalParts(left);
   const b = decimalParts(right);
   const scale = Math.max(a.scale, b.scale);
@@ -40,15 +47,19 @@ function combine(left, right, subtract = false) {
   return decimalText(leftValue + (subtract ? -rightValue : rightValue), scale);
 }
 
-export function multiplyDecimals(values) {
-  return values.reduce((product, value) => {
+export function multiplyDecimals(values: Array<DecimalLike | null | undefined>): string {
+  return values.reduce<string>((product, value) => {
     const left = decimalParts(product);
     const right = decimalParts(value);
     return decimalText(left.coefficient * right.coefficient, left.scale + right.scale);
   }, '1');
 }
 
-export function divideDecimals(dividend, divisor, places = 28) {
+export function divideDecimals(
+  dividend: DecimalLike | null | undefined,
+  divisor: DecimalLike | null | undefined,
+  places = 28,
+): string {
   if (!Number.isInteger(places) || places < 0 || places > 28) throw new RangeError('Decimal division scale must be between 0 and 28');
   const a = decimalParts(dividend);
   const b = decimalParts(divisor);
@@ -63,20 +74,20 @@ export function divideDecimals(dividend, divisor, places = 28) {
   return decimalText(quotient, places);
 }
 
-export function addDecimals(values) {
-  return values.reduce((total, value) => combine(total, value), '0');
+export function addDecimals(values: Array<DecimalLike | null | undefined>): string {
+  return values.reduce<string>((total, value) => combine(total, value), '0');
 }
 
-export function subtractDecimals(left, right) {
+export function subtractDecimals(left: DecimalLike | null | undefined, right: DecimalLike | null | undefined): string {
   return combine(left, right, true);
 }
 
-export function absDecimal(value) {
+export function absDecimal(value: DecimalLike | null | undefined): string {
   const { coefficient, scale } = decimalParts(value);
   return decimalText(coefficient < 0n ? -coefficient : coefficient, scale);
 }
 
-export function roundDecimal(value, places = 2) {
+export function roundDecimal(value: DecimalLike | null | undefined, places = 2): string {
   if (!Number.isInteger(places) || places < 0) throw new RangeError('Decimal places must be a non-negative integer');
   const { coefficient, scale } = decimalParts(value);
   if (scale <= places) return decimalText(coefficient, scale);
@@ -88,7 +99,7 @@ export function roundDecimal(value, places = 2) {
   return decimalText(negative ? -rounded : rounded, places);
 }
 
-export function roundDecimalHalfEven(value, places = 2) {
+export function roundDecimalHalfEven(value: DecimalLike | null | undefined, places = 2): string {
   if (!Number.isInteger(places) || places < 0) throw new RangeError('Decimal places must be a non-negative integer');
   const { coefficient, scale } = decimalParts(value);
   if (scale <= places) return decimalText(coefficient, scale);
@@ -102,7 +113,7 @@ export function roundDecimalHalfEven(value, places = 2) {
   return decimalText(negative ? -rounded : rounded, places);
 }
 
-export function compareDecimals(left, right) {
+export function compareDecimals(left: DecimalLike | null | undefined, right: DecimalLike | null | undefined): number {
   const a = decimalParts(left);
   const b = decimalParts(right);
   const scale = Math.max(a.scale, b.scale);
@@ -111,7 +122,7 @@ export function compareDecimals(left, right) {
   return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0;
 }
 
-export function minDecimal(left, right) {
+export function minDecimal(left: DecimalLike | null | undefined, right: DecimalLike | null | undefined): string {
   const value = compareDecimals(left, right) <= 0 ? left : right;
   const { coefficient, scale } = decimalParts(value);
   return decimalText(coefficient, scale);

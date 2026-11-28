@@ -1,10 +1,11 @@
-import { businessTimezone } from './dates.js';
-import { multiplyDecimals, roundDecimal } from './decimal.js';
+import { businessTimezone } from './dates.ts';
+import { multiplyDecimals, roundDecimal } from './decimal.ts';
+import type { DecimalLike } from '../types/erp.ts';
 
 // Từ điển tiếng Việt cho nhãn trường, trạng thái, hành động + định dạng số/ngày.
 // Quy ước nội dung: câu ngắn, động từ ở đầu nút ("Tạo mới", "Xác nhận"), không viết hoa tràn lan, dùng "bạn".
 
-const FIELDS = {
+const FIELDS: Record<string, string> = {
   discount_pct: 'Chiết khấu (%)', discount_amount: 'Tiền chiết khấu', line_total: 'Thành tiền',
   tax: 'Thuế', ticket_tax: 'Thuế vé', ticket_tax_rate: 'Thuế suất vé (%)', tax_rate: 'Thuế suất (%)', tax_name: 'Tên thuế', tax_amount: 'Tiền thuế', tax_total: 'Tổng thuế', net_amount: 'Tiền trước thuế',
   from_warehouse: 'Kho xuất', to_warehouse: 'Kho nhận', adjustment_lines: 'Số lượng kiểm kê thực tế',
@@ -52,7 +53,7 @@ const FIELDS = {
   id: 'Mã', createdAt: 'Ngày tạo', updatedAt: 'Cập nhật', debit: 'Nợ', credit: 'Có',
 };
 
-const STATUS = {
+const STATUS: Record<string, string> = {
   disputed: 'Đang tranh chấp',
   released: 'Sẵn sàng trở lại',
   cycle_count: 'Kiểm kê định kỳ', damage: 'Hư hỏng', opening_balance: 'Tồn đầu kỳ', correction: 'Điều chỉnh',
@@ -79,13 +80,13 @@ const STATUS = {
   email: 'Email', sms: 'SMS', zalo: 'Zalo', push: 'Thông báo đẩy', webhook: 'Webhook', call: 'Cuộc gọi', meeting: 'Cuộc họp', task: 'Công việc',
 };
 
-const ACTIONS = {
+const ACTIONS: Record<string, string> = {
   disputed: 'Mở tranh chấp',
   released: 'Đưa về trạng thái sẵn sàng',
   contacted: 'Đã liên hệ', qualified: 'Đánh giá đủ điều kiện', disqualified: 'Loại', converted: 'Chuyển thành khách hàng', won: 'Thắng', lost: 'Thua',
   sent: 'Gửi', accepted: 'Chấp nhận', rejected: 'Từ chối', confirmed: 'Xác nhận', partially_delivered: 'Ghi nhận giao một phần', delivered: 'Hoàn tất giao hàng', cancelled: 'Hủy',
   completed: 'Hoàn tất', refunded: 'Hoàn tiền', placed: 'Đặt hàng', approved: 'Duyệt', acknowledged: 'Xác nhận đã nhận', returned: 'Trả chỉnh sửa', received: 'Nhận hàng', posted: 'Ghi sổ', reversed: 'Đảo bút toán', paid: 'Đã thanh toán', void: 'Hủy bỏ',
-  closed: 'Đóng', resolved: 'Đã xử lý', responded: 'Đã phản hồi', reopened: 'Mở lại', launched: 'Khởi chạy', paused: 'Tạm dừng', resumed: 'Tiếp tục', started: 'Bắt đầu', done: 'Hoàn thành', quote_declined: 'Ghi nhận khách từ chối báo giá',
+  resolved: 'Đã xử lý', responded: 'Đã phản hồi', launched: 'Khởi chạy', paused: 'Tạm dừng', resumed: 'Tiếp tục', started: 'Bắt đầu', done: 'Hoàn thành', quote_declined: 'Ghi nhận khách từ chối báo giá',
   dispatched: 'Xuất phát', failed: 'Thất bại', issued: 'Phát hành', signed: 'Ký', sold: 'Bán', leased: 'Cho thuê', activated: 'Kích hoạt', terminated: 'Chấm dứt',
   superseded: 'Đã thay thế',
   expired: 'Hết hạn', disposed: 'Thanh lý', on_hold: 'Tạm hoãn', succeeded: 'Thành công', hired: 'Tuyển dụng', resulted: 'Có kết quả', partially_dispensed: 'Cấp một phần', dispensed: 'Phát thuốc',
@@ -96,7 +97,7 @@ const ACTIONS = {
   closed: 'Khóa kỳ', reopened: 'Mở lại kỳ',
 };
 
-const TONE = {
+const TONE: Record<string, string[]> = {
   success: ['won', 'paid', 'completed', 'delivered', 'approved', 'active', 'issued', 'signed', 'sold', 'resulted', 'done', 'succeeded', 'hired', 'converted', 'accepted',
     'resolved', 'received', 'posted', 'confirmed', 'dispensed', 'disbursed', 'harvested', 'published', 'ready', 'served', 'pass', 'leased', 'effective'],
   danger: ['lost', 'rejected', 'cancelled', 'failed', 'void', 'reversed', 'disqualified', 'defaulted', 'overdue', 'terminated', 'expired', 'declined', 'no_show', 'fail', 'lapsed', 'refunded', 'disposed', 'dropped'],
@@ -104,19 +105,20 @@ const TONE = {
   info: ['sent', 'in_progress', 'doing', 'launched', 'dispatched', 'contacted', 'qualified', 'placed', 'booked', 'reserved', 'quoted', 'checked_in', 'occupied', 'growing', 'ordered', 'applied'],
 };
 
-const TONE_LOOKUP = Object.fromEntries(Object.entries(TONE).flatMap(([t, list]) => list.map((s) => [s, t])));
+const TONE_LOOKUP: Record<string, string> = Object.fromEntries(Object.entries(TONE).flatMap(([t, list]) => list.map((s) => [s, t])));
 
-const CATEGORY = {
+const CATEGORY: Record<string, string> = {
   core: 'Lõi', sales: 'Bán hàng & khách hàng', supply: 'Chuỗi cung ứng', finance: 'Tài chính', people: 'Nhân sự',
   operations: 'Vận hành', platform: 'Nền tảng dùng chung', industry: 'Chuyên ngành',
 };
-export const CATEGORY_ORDER = ['core', 'sales', 'supply', 'finance', 'people', 'operations', 'platform', 'industry'];
+export const CATEGORY_ORDER = ['core', 'sales', 'supply', 'finance', 'people', 'operations', 'platform', 'industry'] as const;
 
-let UI_TEXT_EN = {};
-let uiTranslationsPromise;
+let UI_TEXT_EN: Record<string, string> = {};
+let uiTranslationsPromise: Promise<void> | undefined;
 let uiTranslationsLoaded = false;
 let uiLocaleRequest = 0;
-const INTEGRATION_ERROR_VI = {
+
+const INTEGRATION_ERROR_VI: Record<string, string> = {
   'Bank provider rate limit reached; the next automatic sync is delayed to respect Retry-After.': 'Nhà cung cấp ngân hàng giới hạn số lần gọi; lần đồng bộ tự động tiếp theo đã được dời theo Retry-After.',
   'Bank provider rate limit reached; the next automatic sync will follow the configured interval.': 'Nhà cung cấp ngân hàng giới hạn số lần gọi; lần đồng bộ tự động tiếp theo sẽ theo khoảng thời gian đã cấu hình.',
   'Bank provider is unavailable; the next automatic sync will follow the configured interval.': 'Nhà cung cấp ngân hàng hiện không khả dụng; lần đồng bộ tự động tiếp theo sẽ theo khoảng thời gian đã cấu hình.',
@@ -168,7 +170,7 @@ const INTEGRATION_ERROR_VI = {
   'webhook connection or TLS request failed': 'Kết nối webhook hoặc yêu cầu TLS không thành công.',
 };
 
-const MODULE_NAME_EN = {
+const MODULE_NAME_EN: Record<string, string> = {
   accounting: 'Accounting', agriculture: 'Agriculture', asset: 'Fixed assets', 'auto-service': 'Auto service', bi: 'Reports & analytics',
   booking: 'Booking & resources', budget: 'Budgets', 'case-management': 'Case management', charity: 'Charity / nonprofit',
   clinic: 'Clinic / healthcare', communication: 'Communications & notifications', construction: 'Construction', contract: 'Contracts',
@@ -182,7 +184,7 @@ const MODULE_NAME_EN = {
   subscription: 'Subscriptions & recurring billing', utilities: 'Utilities / telecom', 'workflow-approval': 'Approvals',
 };
 
-const MODULE_DESCRIPTION_EN = {
+const MODULE_DESCRIPTION_EN: Record<string, string> = {
   accounting: 'Chart of accounts, invoices, credit adjustments, payments, and balanced journal entries for cross-module workflows.',
   agriculture: 'Farm operations, crop seasons, cultivation supplies, harvests, and traceability. Harvests are received into inventory automatically.',
   asset: 'Register, capitalize, depreciate using the straight-line method, and dispose of fixed assets.',
@@ -235,18 +237,18 @@ const MODULE_DESCRIPTION_EN = {
   'workflow-approval': 'Shared approval workflows. Purchase orders and expense requests create approval requests when enabled; approval updates the source document.',
 };
 
-export const moduleName = (id, name) => uiLocale === 'en-US' ? (MODULE_NAME_EN[id] || uiText(name)) : name;
-export const moduleDescription = (id, description) => uiLocale === 'en-US' ? (MODULE_DESCRIPTION_EN[id] || uiText(description)) : description;
+export const moduleName = (id: string, name: string): string => uiLocale === 'en-US' ? (MODULE_NAME_EN[id] || uiText(name)) : name;
+export const moduleDescription = (id: string, description: string): string => uiLocale === 'en-US' ? (MODULE_DESCRIPTION_EN[id] || uiText(description)) : description;
 
-const storedUiLocale = () => {
+const storedUiLocale = (): 'vi-VN' | 'en-US' => {
   try { return localStorage.getItem('osp.uiLocale') === 'en-US' ? 'en-US' : 'vi-VN'; }
   catch { return 'vi-VN'; }
 };
-export let uiLocale = storedUiLocale();
-export const ensureUiTranslations = () => {
+export let uiLocale: 'vi-VN' | 'en-US' = storedUiLocale();
+export const ensureUiTranslations = (): Promise<void> => {
   if (uiTranslationsLoaded) return Promise.resolve();
   if (!uiTranslationsPromise) {
-    uiTranslationsPromise = import('./ui.en.js').then(({ default: translations }) => {
+    uiTranslationsPromise = import('./ui.en.ts').then(({ default: translations }) => {
       UI_TEXT_EN = translations;
       uiTranslationsLoaded = true;
     }).catch((error) => {
@@ -256,15 +258,16 @@ export const ensureUiTranslations = () => {
   }
   return uiTranslationsPromise;
 };
-export const setUiLocale = async (locale) => {
-  if (locale !== 'vi-VN' && locale !== 'en-US') return;
+export const setUiLocale = async (locale: string): Promise<boolean | undefined> => {
+  if (locale !== 'vi-VN' && locale !== 'en-US') return undefined;
   const request = ++uiLocaleRequest;
   if (locale === 'en-US') await ensureUiTranslations();
   if (request !== uiLocaleRequest) return false;
   uiLocale = locale;
   return true;
 };
-function dynamicEnglishText(text) {
+
+function dynamicEnglishText(text: string): string | undefined {
   const permission = String(text).match(/^Không đủ quyền: (.+)$/);
   if (permission) return `Insufficient permission: ${permission[1]}`;
   const constraint = String(text).match(/^Giá trị vi phạm ràng buộc: (.*)$/);
@@ -285,7 +288,7 @@ function dynamicEnglishText(text) {
   if (missingParent) return `Template ${missingParent[1]} is missing parent account ${missingParent[2]}.`;
   const repairLine = String(text).match(/^Dòng sửa chữa (\d+): (.+)$/);
   if (repairLine) {
-    const detail = {
+    const detail = ({
       'dữ liệu dòng không hợp lệ': 'line data is invalid',
       'số lượng phải lớn hơn 0': 'quantity must be greater than zero',
       'đơn giá không thể âm': 'unit price cannot be negative',
@@ -294,13 +297,13 @@ function dynamicEnglishText(text) {
       'sản phẩm đã ngừng kinh doanh': 'product is discontinued',
       'sản phẩm chưa có đơn giá hợp lệ': 'product has no valid unit price',
       'phụ tùng theo dõi tồn kho phải chọn sản phẩm': 'a stock-tracked part requires a product',
-    }[repairLine[2]];
+    } as Record<string, string>)[repairLine[2]];
     if (detail) return `Repair line ${repairLine[1]}: ${detail}.`;
   }
   return undefined;
 }
 
-function dynamicVietnameseText(text) {
+function dynamicVietnameseText(text: string): string | undefined {
   const integrationEvent = String(text).match(/^events\[(\d+)\] must be a valid event name$/);
   if (integrationEvent) return `Sự kiện dòng ${integrationEvent[1]} phải là tên sự kiện hợp lệ.`;
   const duplicateHeader = String(text).match(/^HTTP connector header (.+) duplicates another header$/);
@@ -312,48 +315,53 @@ function dynamicVietnameseText(text) {
   return undefined;
 }
 
-export const uiText = (text) => uiLocale === 'en-US'
+export const uiText = (text: string): string => uiLocale === 'en-US'
   ? (UI_TEXT_EN[text] || dynamicEnglishText(text) || text)
   : (INTEGRATION_ERROR_VI[text] || dynamicVietnameseText(text) || text);
-export const uiTextWith = (text, featureTranslations) => uiLocale === 'en-US'
+export const uiTextWith = (text: string, featureTranslations?: Record<string, string>): string => uiLocale === 'en-US'
   ? (featureTranslations?.[text] || uiText(text))
   : uiText(text);
 
-const humanize = (s) => {
+const humanize = (s: string): string => {
   const t = String(s).replace(/[_-]+/g, ' ').trim();
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 
-const FIELD_LABEL_EN = { debit: 'Debit', credit: 'Credit' };
-export const fieldLabel = (name) => uiLocale === 'en-US' ? (FIELD_LABEL_EN[name] || uiText(FIELDS[name] || humanize(name))) : (FIELDS[name] || humanize(name));
-export const statusLabel = (v) => uiText(STATUS[v] || humanize(v));
-export const actionLabel = (v) => uiText(ACTIONS[v] || STATUS[v] || humanize(v));
-export const tone = (v) => TONE_LOOKUP[v] || '';
-export const categoryLabel = (c) => uiText(CATEGORY[c] || humanize(c));
+const FIELD_LABEL_EN: Record<string, string> = { debit: 'Debit', credit: 'Credit' };
+export const fieldLabel = (name: string): string => uiLocale === 'en-US' ? (FIELD_LABEL_EN[name] || uiText(FIELDS[name] || humanize(name))) : (FIELDS[name] || humanize(name));
+export const statusLabel = (v: string): string => uiText(STATUS[v] || humanize(v));
+export const actionLabel = (v: string): string => uiText(ACTIONS[v] || STATUS[v] || humanize(v));
+export const tone = (v: string): string => TONE_LOOKUP[v] || '';
+export const categoryLabel = (c: string): string => uiText(CATEGORY[c] || humanize(c));
 
 const FORMAT_LOCALES = new Set(['vi-VN', 'en-US']);
-const storedFormatLocale = () => {
+const storedFormatLocale = (): string => {
   try {
     const value = localStorage.getItem('osp.formatLocale');
-    return FORMAT_LOCALES.has(value) ? value : 'vi-VN';
+    return value && FORMAT_LOCALES.has(value) ? value : 'vi-VN';
   } catch {
     return 'vi-VN';
   }
 };
 export let formatLocale = storedFormatLocale();
-export const setFormatLocale = (locale) => {
+export const setFormatLocale = (locale: string): void => {
   if (FORMAT_LOCALES.has(locale)) formatLocale = locale;
 };
-const numberFormatters = new Map();
-const numberFormatter = (locale = formatLocale, options = {}) => {
+const numberFormatters = new Map<string, Intl.NumberFormat>();
+const numberFormatter = (locale = formatLocale, options: Intl.NumberFormatOptions = {}): Intl.NumberFormat => {
   const key = `${locale}:${JSON.stringify(options)}`;
   if (!numberFormatters.has(key)) numberFormatters.set(key, new Intl.NumberFormat(locale, options));
-  return numberFormatters.get(key);
+  return numberFormatters.get(key)!;
 };
-const supportsExactNumberStrings = new Intl.NumberFormat('en-US').format('9007199254740993') === '9,007,199,254,740,993';
-const exactFormatters = new Map();
-function formatExactDecimal(formatter, value) {
-  const options = formatter.resolvedOptions();
+const supportsExactNumberStrings = new Intl.NumberFormat('en-US').format('9007199254740993' as unknown as number) === '9,007,199,254,740,993';
+const exactFormatters = new Map<string, any>();
+
+function formatExactDecimal(formatter: Intl.NumberFormat, value: DecimalLike): string {
+  const options = formatter.resolvedOptions() as Intl.ResolvedNumberFormatOptions & {
+    roundingMode?: string;
+    roundingIncrement?: number;
+    roundingPriority?: string;
+  };
   if (options.notation !== 'standard'
     || (options.roundingMode && options.roundingMode !== 'halfExpand')
     || (options.roundingIncrement && options.roundingIncrement !== 1)
@@ -366,11 +374,11 @@ function formatExactDecimal(formatter, value) {
   if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(input)) return formatter.format(Number(value));
   const text = input.replace(/^([+-]?)\./, '$10.');
   const decimal = options.style === 'percent' ? multiplyDecimals([text, '100']) : text;
-  const rounded = roundDecimal(decimal, options.maximumFractionDigits);
+  const rounded = roundDecimal(decimal, options.maximumFractionDigits ?? 2);
   const negative = text.startsWith('-');
   const unsigned = rounded.startsWith('-') ? rounded.slice(1) : rounded;
   const [integerPart = '0', rawFraction = ''] = unsigned.split('.');
-  const fraction = rawFraction.padEnd(options.minimumFractionDigits, '0');
+  const fraction = rawFraction.padEnd(options.minimumFractionDigits ?? 0, '0');
   const integerValue = BigInt(integerPart || '0');
   const signedInteger = negative ? -integerValue : integerValue;
   const patternValue = integerValue === 0n && negative ? -1n : signedInteger;
@@ -385,7 +393,7 @@ function formatExactDecimal(formatter, value) {
     }));
   }
   const localizedInteger = exactFormatters.get(numberFormatterKey).formatToParts(integerValue)
-    .filter((part) => part.type === 'integer' || part.type === 'group');
+    .filter((part: Intl.NumberFormatPart) => part.type === 'integer' || part.type === 'group');
   const firstNumeric = pattern.findIndex((part) => part.type === 'integer' || part.type === 'group');
   const lastNumeric = pattern.findLastIndex((part) => part.type === 'integer' || part.type === 'group');
   if (firstNumeric < 0 || lastNumeric < firstNumeric) return formatter.format(Number(value));
@@ -414,16 +422,17 @@ function formatExactDecimal(formatter, value) {
   ];
   return output.map((part) => part.value).join('');
 }
-const formatNumber = (formatter, value) => typeof value === 'string' && !supportsExactNumberStrings
+
+const formatNumber = (formatter: Intl.NumberFormat, value: DecimalLike): string => typeof value === 'string' && !supportsExactNumberStrings
   ? formatExactDecimal(formatter, value)
-  : formatter.format(value);
-export const fmtNumber = (n, options) => formatNumber(numberFormatter(formatLocale, options), n);
+  : formatter.format(value as number);
+export const fmtNumber = (n: DecimalLike, options?: Intl.NumberFormatOptions): string => formatNumber(numberFormatter(formatLocale, options), n);
 export let baseCurrency = 'VND';
-const moneyFormatters = new Map();
-export const setBaseCurrency = (currency) => {
+const moneyFormatters = new Map<string, Intl.NumberFormat>();
+export const setBaseCurrency = (currency: string): void => {
   if (typeof currency === 'string' && /^[A-Z]{3}$/.test(currency)) baseCurrency = currency;
 };
-export const fmtMoney = (n, currency = baseCurrency) => {
+export const fmtMoney = (n: DecimalLike, currency = baseCurrency): string => {
   const code = typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? currency : baseCurrency;
   const key = `${formatLocale}:${code}`;
   if (!moneyFormatters.has(key)) {
@@ -431,35 +440,37 @@ export const fmtMoney = (n, currency = baseCurrency) => {
       style: 'currency', currency: code, maximumFractionDigits: 2,
     }));
   }
-  return formatNumber(moneyFormatters.get(key), n);
+  return formatNumber(moneyFormatters.get(key)!, n);
 };
-export function fmtDate(s) {
+export function fmtDate(s?: string | null): string {
   if (!s) return '';
   const d = new Date(s.length <= 10 ? `${s}T00:00:00` : s);
   return Number.isNaN(d.getTime()) ? s : d.toLocaleDateString(formatLocale);
 }
-export function fmtDateTime(s) {
+export function fmtDateTime(s?: string | null): string {
   if (!s) return '';
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? s : d.toLocaleString(formatLocale, { dateStyle: 'short', timeStyle: 'short', timeZone: businessTimezone });
 }
-export function fmtTime(s) {
+export function fmtTime(s?: string | null): string {
+  if (!s) return '';
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(formatLocale, { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: businessTimezone });
 }
-export function fmtAgo(s) {
+export function fmtAgo(s?: string | null): string {
+  if (!s) return '';
   const sec = Math.round((Date.now() - new Date(s).getTime()) / 1000);
   if (!Number.isFinite(sec)) return '';
   if (Math.abs(sec) < 45) return uiLocale === 'vi-VN' ? 'vừa xong' : 'just now';
   const absoluteSeconds = Math.abs(sec);
-  const [value, unit] = absoluteSeconds < 3600
+  const [value, unit]: [number, Intl.RelativeTimeFormatUnit] = absoluteSeconds < 3600
     ? [Math.round(absoluteSeconds / 60), 'minute']
     : absoluteSeconds < 86400
       ? [Math.round(absoluteSeconds / 3600), 'hour']
       : [Math.round(absoluteSeconds / 86400), 'day'];
   if (uiLocale === 'vi-VN') {
-    const unitVi = { minute: 'phút', hour: 'giờ', day: 'ngày' }[unit];
-    return `${value} ${unitVi} ${sec > 0 ? 'trước' : 'sau'}`;
+    const unitVi: Record<string, string> = { minute: 'phút', hour: 'giờ', day: 'ngày' };
+    return `${value} ${unitVi[unit]} ${sec > 0 ? 'trước' : 'sau'}`;
   }
   return new Intl.RelativeTimeFormat(uiLocale, { numeric: 'auto' }).format(sec > 0 ? -value : value, unit);
 }

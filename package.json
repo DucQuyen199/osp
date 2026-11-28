@@ -28,14 +28,18 @@
     "lint:translations": "node tools/check-ui-translations.mjs",
     "docs": "cargo run --manifest-path server/Cargo.toml --bin catalog -- docs",
     "new:module": "cargo run --manifest-path server/Cargo.toml --bin catalog -- new",
-    "check": "node tools/check-no-typescript.mjs && node tools/check-ui-csp.mjs && node tools/check-ui-translations.mjs && cargo fmt --manifest-path server/Cargo.toml -- --check && cargo check --manifest-path server/Cargo.toml --no-default-features --all-targets && npm run lint && npm run build",
+    "typecheck": "tsc --noEmit",
+    "check": "node tools/check-no-typescript.mjs && node tools/check-ui-csp.mjs && node tools/check-ui-translations.mjs && npm run typecheck && cargo fmt --manifest-path server/Cargo.toml -- --check && cargo check --manifest-path server/Cargo.toml --no-default-features --all-targets && npm run lint && npm run build",
     "backup": "node tools/backup.mjs",
     "check:ui-csp": "node tools/check-ui-csp.mjs",
     "export:defs": "cargo run --manifest-path server/Cargo.toml --bin catalog -- export"
   },
   "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "axe-core": "4.10.2",
     "puppeteer-core": "^25.17.0",
+    "typescript": "^7.0.2",
     "vite": "^8.3.8"
   },
   "dependencies": {

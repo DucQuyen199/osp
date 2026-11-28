@@ -1,4 +1,4 @@
-function accessibleName(region) {
+function accessibleName(region: Element): string {
   const table = region.querySelector('table');
   const caption = table?.querySelector('caption')?.textContent?.trim();
   if (caption) return caption;
@@ -8,12 +8,12 @@ function accessibleName(region) {
   if (heading) return heading;
 
   const columns = [...(table?.querySelectorAll('thead th') || [])]
-    .map((cell) => cell.textContent.trim())
+    .map((cell) => cell.textContent?.trim() || '')
     .filter(Boolean);
   return columns.length ? columns.join(', ').slice(0, 180) : 'Bảng dữ liệu';
 }
 
-function updateRegion(region) {
+function updateRegion(region: HTMLElement): void {
   const canScroll = region.scrollWidth > region.clientWidth + 1;
   if (canScroll) {
     region.tabIndex = 0;
@@ -27,22 +27,24 @@ function updateRegion(region) {
   region.dataset.scrollRegion = 'enhanced';
 }
 
-export function enhanceScrollableRegions(root) {
+export function enhanceScrollableRegions(root: HTMLElement | null): () => void {
   if (!root || typeof ResizeObserver === 'undefined') return () => {};
 
-  const observed = new Set();
+  const observed = new Set<HTMLElement>();
   const resizeObserver = new ResizeObserver((entries) => {
-    entries.forEach(({ target }) => updateRegion(target));
+    entries.forEach(({ target }) => {
+      if (target instanceof HTMLElement) updateRegion(target);
+    });
   });
-  const observe = (region) => {
-    if (observed.has(region)) return;
+  const observe = (region: Element) => {
+    if (!(region instanceof HTMLElement) || observed.has(region)) return;
     observed.add(region);
     resizeObserver.observe(region);
     const table = region.querySelector('table');
     if (table) resizeObserver.observe(table);
     updateRegion(region);
   };
-  const scan = (node) => {
+  const scan = (node: Node) => {
     if (!(node instanceof Element)) return;
     if (node.matches('.table-wrap')) observe(node);
     node.querySelectorAll('.table-wrap').forEach(observe);

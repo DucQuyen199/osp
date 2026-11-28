@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { getFeedbackSnapshot, resolveFeedbackDialog, subscribeFeedback } from '../lib/feedback.js';
-import { uiText } from '../lib/i18n.js';
+import { getFeedbackSnapshot, resolveFeedbackDialog, subscribeFeedback, type FeedbackDialogRequest } from '../lib/feedback.ts';
+import { uiText } from '../lib/i18n.ts';
 
-function DialogView({ request }) {
-  const dialogRef = useRef(null);
+function DialogView({ request }: { request: FeedbackDialogRequest }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [value, setValue] = useState(request.initialValue || '');
   const titleId = `feedback-title-${request.id}`;
   const messageId = `feedback-message-${request.id}`;
-  const respond = (answer) => resolveFeedbackDialog(request.id, answer);
+  const minLength = request.minLength ?? 0;
+  const maxLength = request.maxLength ?? 1000;
+  const respond = (answer: boolean | string | null) => resolveFeedbackDialog(request.id, answer);
 
   useEffect(() => {
     const element = dialogRef.current;
+    if (!element) return undefined;
     const previous = document.activeElement;
     if (!element.open) element.showModal();
-    if (request.type === 'text') element.querySelector('textarea')?.focus();
-    else element.querySelector('[data-dialog-cancel]')?.focus();
+    if (request.type === 'text') element.querySelector<HTMLTextAreaElement>('textarea')?.focus();
+    else element.querySelector<HTMLButtonElement>('[data-dialog-cancel]')?.focus();
     return () => {
       if (element.open) element.close();
       if (previous instanceof HTMLElement && document.contains(previous)) previous.focus();
@@ -28,15 +31,15 @@ function DialogView({ request }) {
         <h2 id={titleId}>{uiText(request.title)}</h2>
         <p className="muted" id={messageId}>{uiText(request.message)}</p>
         {request.type === 'text' && <label className="field">
-          <span className="label">{uiText(request.label)}</span>
-          <textarea className="textarea" rows="4" required={request.minLength > 0} minLength={request.minLength} maxLength={request.maxLength}
+          <span className="label">{uiText(request.label || '')}</span>
+          <textarea className="textarea" rows={4} required={minLength > 0} minLength={minLength} maxLength={maxLength}
             value={value} onChange={(event) => setValue(event.target.value)} />
         </label>}
       </div>
       <div className="modal-foot">
         <button className="btn" type="button" data-dialog-cancel onClick={() => respond(null)}>{uiText('Hủy')}</button>
         <button className={`btn ${request.danger ? 'btn-danger' : 'btn-primary'}`} type="submit"
-          disabled={request.type === 'text' && (value.trim().length < request.minLength || value.trim().length > request.maxLength)}>
+          disabled={request.type === 'text' && (value.trim().length < minLength || value.trim().length > maxLength)}>
           {uiText(request.confirmLabel)}
         </button>
       </div>

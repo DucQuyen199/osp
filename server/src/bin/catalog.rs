@@ -74,13 +74,14 @@ fn load() -> Result<(Vec<defs::ModuleDef>, Vec<defs::Vertical>, defs::Registry),
 }
 
 fn lint_typescript_sources(directory: &Path, issues: &mut Vec<String>) {
-    const GENERATED_DIRS: [&str; 6] = [
+    const IGNORED_DIRS: [&str; 7] = [
         ".git",
         "node_modules",
         "target",
         "dist",
         "build",
         "client-dist",
+        "client",
     ];
     let Ok(entries) = fs::read_dir(directory) else {
         return;
@@ -91,7 +92,7 @@ fn lint_typescript_sources(directory: &Path, issues: &mut Vec<String>) {
             continue;
         };
         if file_type.is_dir() {
-            if !GENERATED_DIRS.contains(&entry.file_name().to_string_lossy().as_ref()) {
+            if !IGNORED_DIRS.contains(&entry.file_name().to_string_lossy().as_ref()) {
                 lint_typescript_sources(&path, issues);
             }
         } else if file_type.is_file()
@@ -101,7 +102,7 @@ fn lint_typescript_sources(directory: &Path, issues: &mut Vec<String>) {
                 .is_some_and(|extension| matches!(extension, "ts" | "tsx" | "mts" | "cts"))
         {
             issues.push(format!(
-                "TypeScript source is not allowed; move business behavior to Rust: {}",
+                "TypeScript source is not allowed outside client/; move business behavior to Rust: {}",
                 path.strip_prefix(root()).unwrap_or(&path).display()
             ));
         }
