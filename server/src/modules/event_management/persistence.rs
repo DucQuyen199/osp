@@ -45,7 +45,7 @@ async fn validate_event(
             }
         }
     }
-    if action == "published" {
+    if matches!(action, "published" | "updated") {
         let Some(id) = id else {
             return Ok(vec!["Không xác định được sự kiện cần công bố".into()]);
         };

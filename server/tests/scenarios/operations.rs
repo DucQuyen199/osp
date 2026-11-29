@@ -467,7 +467,7 @@ async fn services(kernel: &Arc<Kernel>) {
 
     let asset = t.create("asset.asset", json!({ "code": "SERVICE-ASSET", "name": "Service equipment", "cost": 1200, "in_service_date": "2020-01-01", "useful_life_months": 120, "acquisition_method": "bank" })).await;
     t.act("asset.asset", &id(&asset), "activated").await;
-    let today = chrono::Utc::now().date_naive();
+    let today = t.t.business_today();
     let plan = t.create("maintenance.maintenance_plan", json!({ "asset": id(&asset), "title": "Monthly service", "interval_days": 30, "next_due": today.to_string() })).await;
     assert_eq!(kernel.run_jobs(&t.t).await.unwrap(), 1);
     assert_eq!(kernel.run_jobs(&t.t).await.unwrap(), 1);
@@ -978,6 +978,20 @@ async fn tickets(kernel: &Arc<Kernel>) {
             .is_err()
     );
     t.act("events.ticket", &id(&ticket), "sold").await;
+    assert!(
+        kernel
+            .update(
+                &t.a,
+                &t.t,
+                "events.event",
+                &id(&event),
+                o(json!({ "capacity": 0 })),
+            )
+            .await
+            .is_err(),
+        "event capacity cannot be reduced below sold tickets"
+    );
+    assert_eq!(t.get("events.event", &id(&event)).await["capacity"], 1);
     t.act("events.ticket", &id(&ticket), "refunded").await;
     let payments = t
         .list("accounting.payment", &[("source_id", &id(&ticket))])
