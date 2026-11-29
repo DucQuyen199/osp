@@ -1,0 +1,266 @@
+name: CI and container delivery
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Repository gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Run repository checks
+        run: npm run check
+
+      - name: Run Rust and PostgreSQL integration tests
+        run: npm test
+
+      - name: Install Chrome
+        id: chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: stable
+          install-dependencies: true
+
+      - name: Run browser end-to-end tests
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+        run: npm run e2e
+
+      - name: Verify the production container and backup restore
+        run: npm run test:container
+
+  publish:
+    name: Publish container to GHCR
+    needs: verify
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Resolve lowercase image name
+        id: image
+        shell: bash
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate image tags and labels
+        id: metadata
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=sha,prefix=sha-,format=long
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.metadata.outputs.tags }}
+          labels: ${{ steps.metadata.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-k3s:
+    name: Deploy to configured k3s cluster
+    needs: publish
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure kubeconfig when the secret exists
+        id: kubeconfig
+        env:
+          KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG }}
+        shell: bash
+        run: |
+          if [[ -z "$KUBECONFIG_CONTENT" ]]; then
+            echo 'configured=false' >> "$GITHUB_OUTPUT"
+            echo 'KUBECONFIG is not configured; skipping k3s deployment.'
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$KUBECONFIG_CONTENT" > "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+          echo 'configured=true' >> "$GITHUB_OUTPUT"
+
+      - name: Set up kubectl
+        if: ${{ steps.kubeconfig.outputs.configured == 'true' }}
+        uses: azure/setup-kubectl@v4
+
+      - name: Confirm the published image can be pulled
+        id: registry
+        if: ${{ steps.kubeconfig.outputs.configured == 'true' }}
+        env:
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          GHCR_PULL_USERNAME: ${{ secrets.GHCR_PULL_USERNAME }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}"
+          registry_username="${GHCR_PULL_USERNAME:-$GITHUB_ACTOR}"
+          if [[ -n "$GHCR_PULL_TOKEN" ]]; then
+            if ! printf '%s' "$GHCR_PULL_TOKEN" | docker login ghcr.io --username "$registry_username" --password-stdin; then
+              echo '::error::GHCR_PULL_TOKEN could not authenticate to ghcr.io; check its owner and read:packages access.'
+              exit 1
+            fi
+            if ! docker pull "$image"; then
+              echo '::error::GHCR_PULL_TOKEN authenticated but cannot pull the published image; grant read:packages access.'
+              exit 1
+            fi
+            echo 'pullable=true' >> "$GITHUB_OUTPUT"
+            echo 'authenticated=true' >> "$GITHUB_OUTPUT"
+          elif docker pull "$image"; then
+            echo 'pullable=true' >> "$GITHUB_OUTPUT"
+            echo 'authenticated=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'pullable=false' >> "$GITHUB_OUTPUT"
+            skip_reason='K3s deploy skipped: GHCR image is private or unavailable. Configure GHCR_PULL_TOKEN with read:packages access; optionally set GHCR_PULL_USERNAME to the token owner.'
+            echo "::notice::$skip_reason"
+            echo "$skip_reason" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Require a configured hostname and TLS certificate
+        if: ${{ steps.kubeconfig.outputs.configured == 'true' && steps.registry.outputs.pullable == 'true' }}
+        env:
+          K3S_HOST: ${{ vars.K3S_HOST }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$K3S_HOST" || "$K3S_HOST" == "osp.example.com" ]]; then
+            echo '::error::Set the GitHub Actions variable K3S_HOST to the real DNS hostname before enabling k3s deployment.'
+            exit 1
+          fi
+          if [[ ! "$K3S_HOST" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
+            echo '::error::K3S_HOST must be a lowercase DNS hostname.'
+            exit 1
+          fi
+          if ! kubectl -n osp get secret osp-tls >/dev/null 2>&1; then
+            echo '::error::Create namespace osp and a kubernetes.io/tls Secret named osp-tls for K3S_HOST before enabling deployment.'
+            exit 1
+          fi
+          secret_type="$(kubectl -n osp get secret osp-tls -o jsonpath='{.type}')"
+          if [[ "$secret_type" != 'kubernetes.io/tls' ]]; then
+            echo '::error::Secret osp-tls must have type kubernetes.io/tls.'
+            exit 1
+          fi
+          if ! kubectl -n osp get secret osp-tls -o jsonpath='{.data.tls\.crt}' \
+            | base64 --decode \
+            | openssl x509 -noout -checkhost "$K3S_HOST" >/dev/null 2>&1; then
+            echo '::error::The certificate in osp-tls does not cover K3S_HOST.'
+            exit 1
+          fi
+
+      - name: Apply k3s manifests and retain database credentials
+        if: ${{ steps.kubeconfig.outputs.configured == 'true' && steps.registry.outputs.pullable == 'true' }}
+        env:
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          GHCR_PULL_USERNAME: ${{ secrets.GHCR_PULL_USERNAME }}
+          K3S_HOST: ${{ vars.K3S_HOST }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}"
+          kubectl apply -f deploy/k3s/namespace.yaml
+
+          if kubectl -n osp get secret osp-runtime >/dev/null 2>&1; then
+            for key in DATABASE_URL POSTGRES_PASSWORD OSP_DB_PASSWORD; do
+              if [[ -z "$(kubectl -n osp get secret osp-runtime -o "jsonpath={.data.${key}}")" ]]; then
+                echo "::error::Secret osp-runtime is missing required key ${key}."
+                exit 1
+              fi
+            done
+          else
+            app_password="$(openssl rand -hex 32)"
+            admin_password="$(openssl rand -hex 32)"
+            kubectl -n osp create secret generic osp-runtime \
+              --from-literal=POSTGRES_PASSWORD="$admin_password" \
+              --from-literal=OSP_DB_PASSWORD="$app_password" \
+              --from-literal=DATABASE_URL="postgresql://osp_app:${app_password}@postgres:5432/osp?sslmode=disable"
+          fi
+
+          if [[ -n "${GHCR_PULL_TOKEN:-}" ]]; then
+            registry_username="${GHCR_PULL_USERNAME:-$GITHUB_ACTOR}"
+            kubectl -n osp create secret docker-registry osp-ghcr \
+              --docker-server=ghcr.io \
+              --docker-username="$registry_username" \
+              --docker-password="$GHCR_PULL_TOKEN" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          fi
+
+          rendered_manifest="$RUNNER_TEMP/k3s-rendered.yaml"
+          kubectl kustomize deploy/k3s > "$rendered_manifest"
+          sed -i \
+            -e "s|osp[.]example[.]com|$K3S_HOST|g" \
+            -e "s|image: osp-suite:latest|image: $image|g" \
+            "$rendered_manifest"
+          if grep -Fq 'osp.example.com' "$rendered_manifest"; then
+            echo '::error::K3S_HOST substitution did not update all manifest hostnames.'
+            exit 1
+          fi
+          if grep -Fq 'image: osp-suite:latest' "$rendered_manifest"; then
+            echo '::error::Published SHA image substitution did not update all osp-suite image references.'
+            exit 1
+          fi
+          kubectl apply -f "$rendered_manifest"
+          if [[ -n "${GHCR_PULL_TOKEN:-}" ]]; then
+            kubectl -n osp patch deployment osp-api --type=merge \
+              -p '{"spec":{"template":{"spec":{"imagePullSecrets":[{"name":"osp-ghcr"}]}}}}'
+            kubectl -n osp patch deployment osp-worker --type=merge \
+              -p '{"spec":{"template":{"spec":{"imagePullSecrets":[{"name":"osp-ghcr"}]}}}}'
+          fi
+          kubectl -n osp rollout status deployment/osp-postgres --timeout=5m
+          kubectl -n osp rollout status deployment/osp-api --timeout=5m
+          kubectl -n osp rollout status deployment/osp-worker --timeout=5m
