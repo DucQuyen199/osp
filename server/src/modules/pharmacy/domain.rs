@@ -106,11 +106,11 @@ pub fn validate_action(entity: &str, action: &str, document: &Value) -> Vec<Stri
             Vec::new()
         };
     }
-    if entity == "prescription" && action == "verified" {
-        validate(entity, document)
-    } else {
-        Vec::new()
-    }
+    // The tenant-aware validation dispatcher validates the prescription
+    // document before this action hook, using the tenant's business date.
+    // Repeating `validate()` here would compare issued_at against UTC instead
+    // and can reject a valid local business date near midnight.
+    Vec::new()
 }
 pub fn validate_update(entity: &str, current: &Value, patch: &Value) -> Vec<String> {
     if entity == "return_disposition" {
