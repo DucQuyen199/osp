@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: osp
+
+resources:
+  - namespace.yaml
+  - app.yaml
+  - postgres.yaml
+  - ingress.yaml
+
+images:
+  - name: osp-suite
+    newName: osp-suite
+    newTag: latest

@@ -1,0 +1,301 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: osp-config
+data:
+  OSP_ENV: production
+  OSP_DEMO: "0"
+  OSP_SIGNUP: "0"
+  OSP_PORT: "3000"
+  OSP_PUBLIC_URL: "https://osp.example.com"
+  OSP_RATE_LIMIT: "600"
+  OSP_TRUSTED_PROXIES: ""
+  OSP_JOBS_INTERVAL_SEC: "60"
+  OSP_OUTBOX_INTERVAL_SEC: "2"
+  OSP_COMM_INTERVAL_SEC: "5"
+  OSP_COMM_CONCURRENCY: "4"
+  OSP_EINVOICE_INTERVAL_SEC: "5"
+  OSP_EINVOICE_CONCURRENCY: "2"
+  OSP_EINVOICE_PROVIDER: "rest"
+  OSP_EINVOICE_ENDPOINT: ""
+  OSP_EINVOICE_TIMEOUT_SEC: "30"
+  OSP_COMM_EMAIL_ENDPOINT: ""
+  OSP_COMM_EMAIL_FROM: ""
+  OSP_COMM_SMTP_HOST: ""
+  OSP_COMM_SMTP_PORT: ""
+  OSP_COMM_SMTP_MODE: "implicit_tls"
+  OSP_COMM_SMS_ENDPOINT: ""
+  OSP_COMM_SMS_FROM: ""
+  OSP_OIDC_ISSUER_URL: ""
+  OSP_OIDC_CLIENT_ID: ""
+  OSP_OIDC_REDIRECT_URI: ""
+  OTEL_EXPORTER_OTLP_ENDPOINT: ""
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ""
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: osp
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: osp-api
+  labels:
+    app.kubernetes.io/name: osp-api
+    app.kubernetes.io/part-of: osp-suite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: osp-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: osp-api
+        app.kubernetes.io/part-of: osp-suite
+    spec:
+      serviceAccountName: osp
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: osp-api
+          image: osp-suite:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: osp-config
+          env:
+            - name: OSP_PROCESS_ROLE
+              value: api
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: DATABASE_URL
+            - name: OSP_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OSP_OIDC_CLIENT_SECRET
+                  optional: true
+            - name: OSP_TOTP_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OSP_TOTP_ENCRYPTION_KEY
+                  optional: true
+            - name: OSP_METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OSP_METRICS_TOKEN
+                  optional: true
+            - name: OTEL_EXPORTER_OTLP_TRACES_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OTEL_EXPORTER_OTLP_TRACES_HEADERS
+                  optional: true
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+              ephemeral-storage: 128Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+              ephemeral-storage: 256Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: osp-api
+  labels:
+    app.kubernetes.io/name: osp-api
+    app.kubernetes.io/part-of: osp-suite
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: osp-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: osp-worker
+  labels:
+    app.kubernetes.io/name: osp-worker
+    app.kubernetes.io/part-of: osp-suite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: osp-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: osp-worker
+        app.kubernetes.io/part-of: osp-suite
+    spec:
+      serviceAccountName: osp
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: osp-worker
+          image: osp-suite:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: osp-config
+          env:
+            - name: OSP_PROCESS_ROLE
+              value: worker
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: DATABASE_URL
+            - name: OSP_EINVOICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OSP_EINVOICE_TOKEN
+                  optional: true
+            - name: OSP_COMM_EMAIL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OSP_COMM_EMAIL_TOKEN
+                  optional: true
+            - name: OSP_COMM_SMTP_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OSP_COMM_SMTP_USERNAME
+                  optional: true
+            - name: OSP_COMM_SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OSP_COMM_SMTP_PASSWORD
+                  optional: true
+            - name: OSP_COMM_SMS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OSP_COMM_SMS_TOKEN
+                  optional: true
+            - name: OTEL_EXPORTER_OTLP_TRACES_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OTEL_EXPORTER_OTLP_TRACES_HEADERS
+                  optional: true
+            - name: OSP_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OSP_OIDC_CLIENT_SECRET
+                  optional: true
+            - name: OSP_TOTP_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OSP_TOTP_ENCRYPTION_KEY
+                  optional: true
+            - name: OSP_METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: osp-runtime
+                  key: OSP_METRICS_TOKEN
+                  optional: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+              ephemeral-storage: 128Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+              ephemeral-storage: 256Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            exec:
+              command: [/bin/sh, -ec, 'IFS= read -r process </proc/1/comm && [ "$process" = osp-server ]']
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -ec, 'IFS= read -r process </proc/1/comm && [ "$process" = osp-server ]']
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: [/bin/sh, -ec, 'IFS= read -r process </proc/1/comm && [ "$process" = osp-server ]']
+            periodSeconds: 20
+            timeoutSeconds: 2
+            failureThreshold: 3
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
