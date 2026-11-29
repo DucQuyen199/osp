@@ -362,14 +362,27 @@ pub(super) async fn handle_event(
                 }
                 let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
                 let cash = account_id(tx, tenant, cash_code).await?;
-                let receivable =
-                    ensure_account(kernel, tx, tenant, "138", "Phải thu cho vay", "asset").await?;
+                let (loan_account_code, loan_account_name) =
+                    if tenant.setting_str("accountingStandard") == Some("tt99_2025") {
+                        ("1283", "Cho vay")
+                    } else {
+                        ("128", "Đầu tư nắm giữ đến ngày đáo hạn")
+                    };
+                let receivable = ensure_account(
+                    kernel,
+                    tx,
+                    tenant,
+                    loan_account_code,
+                    loan_account_name,
+                    "asset",
+                )
+                .await?;
                 let interest_income = ensure_account(
                     kernel,
                     tx,
                     tenant,
                     "515",
-                    "Doanh thu hoạt động tài chính - lãi cho vay",
+                    "Doanh thu hoạt động tài chính",
                     "revenue",
                 )
                 .await?;

@@ -1,5 +1,6 @@
 {
  "id": "utilities-isp",
+ "startRoute": "#/utilities",
  "name": "Viễn thông - Điện nước - ISP",
  "description": "Nhà cung cấp internet, truyền hình, nước sạch, điện, tiện ích.",
  "modules": [
@@ -326,10 +327,42 @@
 },
  "summaryEntities": ["utilities.meter", "utilities.utility_bill", "utilities.meter_reading", "field-service.work_order", "accounting.invoice"],
  "setupEntities": ["master-data.party", "utilities.meter"],
+ "defaultBi": {
+  "source": "utilities.utility_bill",
+  "label": "Hóa đơn tiện ích",
+  "dashboardName": "Tổng quan tiện ích",
+  "metrics": [
+   {
+    "name": "Hóa đơn tiện ích đã phát hành, chưa thu",
+    "source": "utilities.utility_bill",
+    "operation": "sum",
+    "field": "amount",
+    "filters": {
+     "status": "issued"
+    }
+   },
+   {
+    "name": "Tiền cước đã thu",
+    "source": "utilities.utility_bill",
+    "operation": "sum",
+    "field": "amount",
+    "filters": {
+     "status": "paid"
+    }
+   },
+   {
+    "name": "Hóa đơn tiện ích đang chờ thu",
+    "source": "utilities.utility_bill",
+    "operation": "count",
+    "filters": {
+     "status": "issued"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "ARPU",
-  "Churn",
-  "Thời gian xử lý ticket",
-  "Tỷ lệ thu cước đúng hạn"
+  "Hóa đơn tiện ích đã phát hành, chưa thu",
+  "Tiền cước đã thu",
+  "Hóa đơn tiện ích đang chờ thu"
  ]
 }

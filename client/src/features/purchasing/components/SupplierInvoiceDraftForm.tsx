@@ -1,6 +1,7 @@
 import React from 'react';
 import type { FormEvent } from 'react';
 import { compareDecimals } from '../../../lib/decimal.ts';
+import { taxOptionLabel } from '../../../lib/tax.ts';
 import type { DecimalLike, RecordRow, TranslateFn } from '../../../types/erp.ts';
 import type { PurchasingLineSummary, SupplierInvoiceAdjustmentLine } from '../domain/purchasingSelectors.ts';
 import type { SupplierInvoiceFormState } from '../hooks/useSupplierInvoiceWorkflow.ts';
@@ -63,7 +64,7 @@ export default function SupplierInvoiceDraftForm({
           <span className="grow">{products.get(line.product)?.name || t('Hàng hóa')}<span className="small muted"> {t('· giá PO')} {fmtMoney(line.price, baseCurrencyCode)} {t('· thuế PO')} {(line.tax ? taxById.get(line.tax)?.name : undefined) || t('Không thuế')} ({line.tax_rate || 0}%) · {t('còn lập hóa đơn')} {line.qty}</span></span>
           <label className="field"><span className="label">{t('SL')}</span><input className="input num u-max-w-110" aria-label={`${t('Số lượng hóa đơn')} ${productName}`} type="number" min="0" max={line.qty} step="any" value={invoiceQuantities[key] ?? line.qty} onChange={(e) => onQuantityChange(key, e.target.value)} /></label>
           <label className="field"><span className="label">{t('Đơn giá HĐ (')}{currencyCode})</span><input className="input num u-max-w-140" aria-label={`${t('Đơn giá hóa đơn')} ${productName}`} type="number" min="0" step="any" value={invoicePrices[key] ?? (supplierInvoiceIsBaseCurrency ? line.price : '')} onChange={(e) => onPriceChange(key, e.target.value)} /></label>
-          <label className="field"><span className="label">{t('Thuế HĐ')}</span><select className="input" aria-label={`${t('Thuế hóa đơn')} ${productName}`} value={invoiceTaxes[key] ?? (line.tax || '__po__')} onChange={(e) => onTaxChange(key, e.target.value)}><option value="__po__">{t('Theo PO')}</option>{taxes.map((tax) => <option key={tax.id} value={tax.id}>{tax.name} · {tax.rate}%</option>)}</select></label>
+          <label className="field"><span className="label">{t('Thuế HĐ')}</span><select className="input" aria-label={`${t('Thuế hóa đơn')} ${productName}`} value={invoiceTaxes[key] ?? (line.tax || '__po__')} onChange={(e) => onTaxChange(key, e.target.value)}><option value="__po__">{t('Theo PO')}</option>{taxes.map((tax) => <option key={tax.id} value={tax.id}>{taxOptionLabel(tax)}</option>)}</select></label>
         </div>;
       })}</div>
       <SupplierInvoiceAdjustmentsEditor lines={invoiceAdjustments} onChange={onAdjustmentsChange} receipts={selectedReceipts} taxes={taxes} currencyCode={currencyCode} />

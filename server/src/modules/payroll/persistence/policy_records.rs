@@ -50,6 +50,27 @@ pub(super) async fn validate_policy_records(
                 "Payroll contribution policy requires a valid effective date range".into(),
             ]));
         };
+        let region = document.get("region").and_then(Value::as_str);
+        if region.is_some_and(|value| !matches!(value, "I" | "II" | "III" | "IV")) {
+            errors.push("Contribution policy region must be I, II, III or IV".into());
+        }
+        if let Some(components) = document.get("components")
+            && !components.is_null()
+            && validate_contribution_components(
+                components,
+                document
+                    .get("basis")
+                    .and_then(Value::as_str)
+                    .unwrap_or("salary"),
+                document
+                    .get("employee_deductible_for_tax")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            )
+            .is_err()
+        {
+            errors.push("Contribution policy components must contain unique, valid insurance rates and bases".into());
+        }
         tx.query_opt(
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
             &[&format!("payroll-policy-calendar:{}", tenant.id)],
@@ -57,13 +78,13 @@ pub(super) async fn validate_policy_records(
         .await?;
         if tx
             .query_opt(
-                "SELECT 1 FROM payroll__contribution_policy WHERE tenant_id = $1 AND status = 'approved' AND id <> $2 AND effective_from <= $4 AND COALESCE(effective_to, '9999-12-31'::date) >= $3 LIMIT 1 FOR UPDATE",
-                &[&tenant.id, &policy_id, &start, &end],
+                "SELECT 1 FROM payroll__contribution_policy WHERE tenant_id = $1 AND status = 'approved' AND id <> $2 AND ($5::text IS NULL OR region IS NULL OR region = $5) AND effective_from <= $4 AND COALESCE(effective_to, '9999-12-31'::date) >= $3 LIMIT 1 FOR UPDATE",
+                &[&tenant.id, &policy_id, &start, &end, &region],
             )
             .await?
             .is_some()
         {
-            errors.push("Approved contribution policy date ranges cannot overlap".into());
+            errors.push("Approved contribution policy date ranges cannot overlap within the same region or against a global policy".into());
         }
         for (field, expected_kind) in [
             ("liability_account", "liability"),

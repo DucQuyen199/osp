@@ -24,7 +24,7 @@
     "test:accounting-refunds": "node --test tools/adjustment-refunds.test.mjs",
     "test:bank-reconciliation": "node --test tools/bank-reconciliation.test.mjs",
     "e2e": "npm run build && node tests/e2e/ui.mjs",
-    "lint": "cargo run --manifest-path server/Cargo.toml --bin catalog -- lint",
+    "lint": "cargo run --manifest-path server/Cargo.toml --bin catalog -- lint && node tools/check-vertical-start-routes.mjs",
     "lint:translations": "node tools/check-ui-translations.mjs",
     "docs": "cargo run --manifest-path server/Cargo.toml --bin catalog -- docs",
     "new:module": "cargo run --manifest-path server/Cargo.toml --bin catalog -- new",
@@ -35,6 +35,7 @@
     "export:defs": "cargo run --manifest-path server/Cargo.toml --bin catalog -- export"
   },
   "devDependencies": {
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "axe-core": "4.10.2",
@@ -43,6 +44,8 @@
     "vite": "^8.3.8"
   },
   "dependencies": {
+    "@zxing/browser": "^0.2.1",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }

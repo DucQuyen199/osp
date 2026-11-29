@@ -123,6 +123,34 @@ async fn validate_web_order(
     document: &Value,
 ) -> R<Vec<String>> {
     let mut errors = Vec::new();
+    let status = document
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if action == "updated" && status != "cart" {
+        errors.push(
+            "Chỉ giỏ hàng chưa đặt mới được chỉnh sửa; hãy xử lý thay đổi trên đơn bán đã tạo"
+                .into(),
+        );
+    }
+    if action == "removed" {
+        if status != "cart" {
+            errors.push("Đơn online đã đặt hoặc hủy phải được giữ lại làm lịch sử giao dịch".into());
+        } else if let Some(id) = document
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|value| Uuid::parse_str(value).ok())
+            && tx
+                .query_opt(
+                    "SELECT id FROM sales__sales_order WHERE tenant_id = $1 AND source = 'ecommerce' AND source_id = $2 LIMIT 1 FOR UPDATE",
+                    &[&tenant.id, &id.to_string()],
+                )
+                .await?
+                .is_some()
+        {
+            errors.push("Giỏ online đã liên kết đơn bán nên không thể xóa".into());
+        }
+    }
     for (field, table, label) in [
         ("party", "master_data__party", "Khách hàng"),
         ("storefront", "ecommerce__storefront", "Gian hàng"),
@@ -138,6 +166,22 @@ async fn validate_web_order(
         let sql = format!("SELECT id FROM {table} WHERE tenant_id = $1 AND id = $2 FOR SHARE");
         if tx.query_opt(&sql, &[&tenant.id, &id]).await?.is_none() {
             errors.push(format!("{label} không tồn tại trong doanh nghiệp"));
+        }
+    }
+    if matches!(action, "created" | "updated" | "placed")
+        && let Some(party) = document
+            .get("party")
+            .and_then(Value::as_str)
+            .and_then(|value| Uuid::parse_str(value).ok())
+        && let Some(row) = tx
+            .query_opt(
+                "SELECT is_customer FROM master_data__party WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                &[&tenant.id, &party],
+            )
+            .await?
+    {
+        if row.get::<_, Option<bool>>(0) == Some(false) {
+            errors.push("Đối tác chưa được phân loại là khách hàng".into());
         }
     }
     let is_cart_write =
@@ -162,7 +206,7 @@ async fn validate_web_order(
             }
         }
     }
-    if action != "cancelled" {
+    if !matches!(action, "cancelled" | "removed") {
         if let Some(lines) = document.get("lines").and_then(Value::as_array) {
             for (index, line) in lines.iter().enumerate() {
                 let Some(product) = line

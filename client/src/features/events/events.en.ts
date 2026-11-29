@@ -37,6 +37,16 @@ const eventsEnglish: Record<string, string> = {
   'Phương thức thanh toán vé': 'Ticket payment method', 'Phương thức': 'Method', 'Bán vé': 'Sell ticket',
   'Hủy giữ chỗ': 'Cancel reservation', 'Check-in mở từ 2 giờ trước đến 24 giờ sau giờ bắt đầu': 'Check-in opens from 2 hours before until 24 hours after the event starts',
   'Lý do hoàn vé': 'Refund reason', 'Hoàn vé': 'Refund ticket',
+  'In vé': 'Print ticket', 'VÉ SỰ KIỆN': 'EVENT TICKET',
+  'Mã vé dùng để check-in': 'Ticket code for check-in', 'Giữ mã vé này để làm thủ tục vào sự kiện.': 'Keep this code to enter the event.',
+  'Mã QR để check-in': 'QR code for check-in',
+  'Quét QR bằng camera': 'Scan QR with camera',
+  'Đang tải bộ quét QR…': 'Loading QR scanner…',
+  'Đóng camera': 'Close camera',
+  'Đưa mã QR vé vào khung hình để check-in.': 'Point the camera at the ticket QR code to check in.',
+  'Hình xem trước camera': 'Camera preview',
+  'Camera không khả dụng trong trình duyệt hoặc địa chỉ đang mở. Hãy dùng HTTPS hoặc localhost, cấp quyền camera; hoặc dùng máy quét bàn phím hay nhập mã vé.': 'Camera access is unavailable in this browser or address. Use HTTPS or localhost and allow camera access, or use a keyboard scanner or enter the ticket code.',
+  'Không thể mở camera. Hãy cho phép quyền camera và sử dụng HTTPS hoặc localhost; bạn vẫn có thể dùng máy quét bàn phím hoặc nhập mã vé.': 'Could not open the camera. Allow camera access and use HTTPS or localhost; you can still use a keyboard scanner or enter the ticket code.',
   'Bán vé ghi nhận thanh toán và thuế. Check-in chỉ mở từ 2 giờ trước đến 24 giờ sau giờ bắt đầu; vé đã check-in không thể hoàn.': 'Ticket sales record payment and tax. Check-in is available from 2 hours before until 24 hours after the event starts; checked-in tickets cannot be refunded.',
 };
 

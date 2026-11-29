@@ -74,6 +74,7 @@ export interface RoleMeta {
 export interface TenantSettings {
   baseCurrency?: string;
   businessTimezone?: string;
+  einvoiceProvider?: string | null;
   [key: string]: unknown;
 }
 
@@ -81,6 +82,13 @@ export interface TenantMeta {
   id?: string;
   name: string;
   vertical?: string;
+  verticalName?: string;
+  verticalDescription?: string;
+  startRoute?: string;
+  industryDashboardId?: string;
+  setupEntities?: string[];
+  summaryEntities?: string[];
+  kpis?: string[];
   modules: ModuleMeta[];
   allModules?: ModuleMeta[];
   roles?: Record<string, RoleMeta>;

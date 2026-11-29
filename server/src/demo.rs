@@ -26,11 +26,8 @@ async fn act(k: &Kernel, t: &Tenant, q: &str, id: &Option<String>, action: &str)
 
 pub async fn seed(k: &Kernel, t: &Tenant) {
     let has = |m: &str| t.has_module(m);
-    let day = |d: i64| {
-        (Utc::now() + Duration::days(d))
-            .format("%Y-%m-%d")
-            .to_string()
-    };
+    let today = t.business_today();
+    let day = |d: i64| (today + Duration::days(d)).format("%Y-%m-%d").to_string();
 
     let mut customers = Vec::new();
     for (name, phone) in [

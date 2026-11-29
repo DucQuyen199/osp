@@ -423,6 +423,12 @@ fn lint(
     registry: &defs::Registry,
 ) -> Vec<String> {
     let mut issues = Vec::new();
+    if verticals.len() != 22 {
+        issues.push(format!(
+            "[verticals] expected 22 industry packages, found {}",
+            verticals.len()
+        ));
+    }
     lint_typescript_sources(&root(), &mut issues);
     let module_root = root().join("server/src/modules");
     lint_context_dependencies(&module_root, registry, &mut issues);
@@ -581,8 +587,21 @@ fn lint(
             } else {
                 format!("{id}.{}", seed.entity)
             };
-            if !registry.entities.contains_key(&qname) {
+            let Some(entity) = registry.entities.get(&qname) else {
                 issues.push(format!("[{id}] seed: entity {} không tồn tại", seed.entity));
+                continue;
+            };
+            let Some(data) = seed.data.as_object() else {
+                issues.push(format!("[{id}] seed for {qname} must be a JSON object"));
+                continue;
+            };
+            for field in entity.fields.iter().filter(|field| field.required) {
+                if !data.get(&field.name).is_some_and(|value| !value.is_null()) {
+                    issues.push(format!(
+                        "[{id}] seed for {qname} is missing required field {}",
+                        field.name
+                    ));
+                }
             }
         }
         for (index, rule) in module.rules.iter().enumerate() {
@@ -697,12 +716,194 @@ fn lint(
             }
         }
     }
+    let mut vertical_ids = HashSet::new();
+    let mut vertical_start_routes = HashSet::new();
     for vertical in verticals {
+        if !vertical_ids.insert(vertical.id.as_str()) {
+            issues.push(format!(
+                "[vertical:{}] duplicate industry package id",
+                vertical.id
+            ));
+        }
+        match vertical.start_route.as_deref() {
+            Some(route) if route.starts_with("#/") && route.len() > 2 => {
+                if !vertical_start_routes.insert(route) {
+                    issues.push(format!(
+                        "[vertical:{}] startRoute {route} is already assigned to another package",
+                        vertical.id
+                    ));
+                }
+            }
+            _ => issues.push(format!(
+                "[vertical:{}] startRoute must be a non-empty hash route",
+                vertical.id
+            )),
+        }
+        if vertical.setup_entities.is_empty() {
+            issues.push(format!(
+                "[vertical:{}] setupEntities must include at least one onboarding entity",
+                vertical.id
+            ));
+        }
+        if !vertical
+            .setup_entities
+            .iter()
+            .any(|entity| entity == "master-data.party")
+        {
+            issues.push(format!(
+                "[vertical:{}] setupEntities must include master-data.party",
+                vertical.id
+            ));
+        }
+        let product_workflow_modules = [
+            "agriculture",
+            "auto-service",
+            "ecommerce",
+            "inventory",
+            "logistics",
+            "manufacturing",
+            "pharmacy",
+            "pos",
+            "purchasing",
+            "restaurant",
+            "sales",
+        ];
+        if vertical
+            .modules
+            .iter()
+            .any(|module| product_workflow_modules.contains(&module.as_str()))
+            && !vertical
+                .setup_entities
+                .iter()
+                .any(|entity| entity == "master-data.product")
+        {
+            issues.push(format!(
+                "[vertical:{}] product workflows require master-data.product in setupEntities",
+                vertical.id
+            ));
+        }
+        if vertical.modules.iter().any(|module| module == "inventory")
+            && !vertical
+                .setup_entities
+                .iter()
+                .any(|entity| entity == "inventory.warehouse")
+        {
+            issues.push(format!(
+                "[vertical:{}] inventory requires inventory.warehouse in setupEntities",
+                vertical.id
+            ));
+        }
+        if vertical.summary_entities.is_empty() {
+            issues.push(format!(
+                "[vertical:{}] summaryEntities must include at least one dashboard entity",
+                vertical.id
+            ));
+        }
         let vertical_modules: HashSet<String> = registry
             .closure(&vertical.modules)
             .unwrap_or_default()
             .into_iter()
             .collect();
+        if vertical.roles.is_empty() {
+            issues.push(format!(
+                "[vertical:{}] roles must include at least one industry role",
+                vertical.id
+            ));
+        }
+        for (role_id, role) in &vertical.roles {
+            if [
+                "admin",
+                "manager",
+                "viewer",
+                "sales_rep",
+                "accountant",
+                "warehouse_keeper",
+                "hr_officer",
+                "support_agent",
+            ]
+            .contains(&role_id.as_str())
+            {
+                issues.push(format!(
+                    "[vertical:{}] role {role_id} would overwrite a built-in role",
+                    vertical.id
+                ));
+            }
+            if role.name.trim().is_empty() || role.permissions.is_empty() {
+                issues.push(format!(
+                    "[vertical:{}] role {role_id} must have a name and at least one permission",
+                    vertical.id
+                ));
+            }
+            for permission in &role.permissions {
+                if permission == "*" {
+                    continue;
+                }
+                let segments = permission.split('.').collect::<Vec<_>>();
+                if !(segments.len() == 2 || segments.len() == 3)
+                    || segments.iter().any(|segment| segment.is_empty())
+                    || (segments.len() == 2 && segments[1] != "*")
+                {
+                    issues.push(format!(
+                        "[vertical:{}] role {role_id} has malformed permission {permission}",
+                        vertical.id
+                    ));
+                    continue;
+                }
+                let module_pattern = segments[0];
+                let entity_pattern = segments[1];
+                if module_pattern != "*" && !vertical_modules.contains(module_pattern) {
+                    issues.push(format!(
+                        "[vertical:{}] role {role_id} permission {permission} uses a module outside the package",
+                        vertical.id
+                    ));
+                    continue;
+                }
+                let matching_entities = registry
+                    .entities
+                    .values()
+                    .filter(|entity| {
+                        vertical_modules.contains(&entity.module)
+                            && (module_pattern == "*" || entity.module == module_pattern)
+                            && (entity_pattern == "*" || entity.name == entity_pattern)
+                    })
+                    .collect::<Vec<_>>();
+                if matching_entities.is_empty() {
+                    issues.push(format!(
+                        "[vertical:{}] role {role_id} permission {permission} does not match an enabled entity",
+                        vertical.id
+                    ));
+                    continue;
+                }
+                if segments.len() == 3 {
+                    let action = segments[2];
+                    if !matches!(action, "*" | "read" | "create" | "update" | "delete")
+                        && !matching_entities.iter().any(|entity| {
+                            entity
+                                .states
+                                .as_ref()
+                                .is_some_and(|states| states.actions.contains_key(action))
+                        })
+                    {
+                        issues.push(format!(
+                            "[vertical:{}] role {role_id} permission {permission} does not match an enabled entity action",
+                            vertical.id
+                        ));
+                    }
+                }
+            }
+        }
+        if vertical.kpis.is_empty() {
+            issues.push(format!(
+                "[vertical:{}] kpis must include at least one industry KPI",
+                vertical.id
+            ));
+        }
+        if vertical.default_bi.is_none() {
+            issues.push(format!(
+                "[vertical:{}] defaultBi is required for an industry package",
+                vertical.id
+            ));
+        }
         for module in &vertical.modules {
             if !registry.modules.contains_key(module) {
                 issues.push(format!(
@@ -747,6 +948,163 @@ fn lint(
                     vertical.id
                 )),
                 Some(_) => {}
+            }
+        }
+        if let Some(dashboard) = &vertical.default_bi {
+            if !vertical_modules.contains("bi") {
+                issues.push(format!(
+                    "[vertical:{}] defaultBi requires the bi module",
+                    vertical.id
+                ));
+            }
+            if dashboard.label.trim().is_empty() || dashboard.dashboard_name.trim().is_empty() {
+                issues.push(format!(
+                    "[vertical:{}] defaultBi label and dashboardName must not be empty",
+                    vertical.id
+                ));
+            }
+            if dashboard.metrics.len() < 3 {
+                issues.push(format!(
+                    "[vertical:{}] defaultBi must include at least three configured industry metrics",
+                    vertical.id
+                ));
+            }
+            match dashboard.source.split_once('.') {
+                None => issues.push(format!(
+                    "[vertical:{}] defaultBi source must be a module.entity name",
+                    vertical.id
+                )),
+                Some((module, _)) if !vertical_modules.contains(module) => issues.push(format!(
+                    "[vertical:{}] defaultBi source {} is not enabled by the package",
+                    vertical.id, dashboard.source
+                )),
+                Some(_) => {}
+            }
+            match registry.entities.get(&dashboard.source) {
+                None => issues.push(format!(
+                    "[vertical:{}] defaultBi source {} does not exist",
+                    vertical.id, dashboard.source
+                )),
+                Some(entity) if entity.states.is_none() => issues.push(format!(
+                    "[vertical:{}] defaultBi source {} must have a workflow status",
+                    vertical.id, dashboard.source
+                )),
+                Some(_) => {}
+            }
+            let mut metric_names = HashSet::new();
+            for metric in &dashboard.metrics {
+                if metric.name.trim().is_empty() {
+                    issues.push(format!(
+                        "[vertical:{}] defaultBi metric name must not be empty",
+                        vertical.id
+                    ));
+                }
+                if !metric_names.insert(metric.name.as_str()) {
+                    issues.push(format!(
+                        "[vertical:{}] defaultBi has duplicate metric name {}",
+                        vertical.id, metric.name
+                    ));
+                }
+                if !matches!(
+                    metric.operation.as_str(),
+                    "count" | "sum" | "avg" | "min" | "max"
+                ) {
+                    issues.push(format!(
+                        "[vertical:{}] defaultBi metric {} has unsupported operation {}",
+                        vertical.id, metric.name, metric.operation
+                    ));
+                }
+                if metric.filters.len() > 20 {
+                    issues.push(format!(
+                        "[vertical:{}] defaultBi metric {} has more than 20 filters",
+                        vertical.id, metric.name
+                    ));
+                }
+                match metric.source.split_once('.') {
+                    None => issues.push(format!(
+                        "[vertical:{}] defaultBi metric {} source must be a module.entity name",
+                        vertical.id, metric.name
+                    )),
+                    Some((module, _)) if !vertical_modules.contains(module) => issues.push(format!(
+                        "[vertical:{}] defaultBi metric {} source {} is not enabled by the package",
+                        vertical.id, metric.name, metric.source
+                    )),
+                    Some(_) => {}
+                }
+                match registry.entities.get(&metric.source) {
+                    None => issues.push(format!(
+                        "[vertical:{}] defaultBi metric {} source {} does not exist",
+                        vertical.id, metric.name, metric.source
+                    )),
+                    Some(entity) => {
+                        if metric.operation != "count" && metric.field.is_none() {
+                            issues.push(format!(
+                                "[vertical:{}] defaultBi metric {} requires a field for {}",
+                                vertical.id, metric.name, metric.operation
+                            ));
+                        }
+                        if let Some(field_name) = metric.field.as_deref() {
+                            match entity.field(field_name) {
+                                None => issues.push(format!(
+                                    "[vertical:{}] defaultBi metric {} references missing field {}.{}",
+                                    vertical.id, metric.name, metric.source, field_name
+                                )),
+                                Some(field)
+                                    if metric.operation != "count"
+                                        && !matches!(field.ty.as_str(), "number" | "money") =>
+                                {
+                                    issues.push(format!(
+                                        "[vertical:{}] defaultBi metric {} operation {} requires a numeric field, found {}.{} ({})",
+                                        vertical.id, metric.name, metric.operation, metric.source, field_name, field.ty
+                                    ));
+                                }
+                                Some(_) => {}
+                            }
+                        }
+                        for (field_name, value) in &metric.filters {
+                            if !matches!(
+                                value,
+                                Value::String(_) | Value::Number(_) | Value::Bool(_)
+                            ) {
+                                issues.push(format!(
+                                    "[vertical:{}] defaultBi metric {} filter {} must be a string, number, or boolean",
+                                    vertical.id, metric.name, field_name
+                                ));
+                                continue;
+                            }
+                            match entity.field(field_name) {
+                                None => issues.push(format!(
+                                    "[vertical:{}] defaultBi metric {} references missing filter field {}.{}",
+                                    vertical.id, metric.name, metric.source, field_name
+                                )),
+                                Some(field) => {
+                                    if let (Some(options), Some(value)) =
+                                        (&field.options, value.as_str())
+                                    {
+                                        if !options.iter().any(|option| option == value) {
+                                            issues.push(format!(
+                                                "[vertical:{}] defaultBi metric {} filter {} has unknown option {}",
+                                                vertical.id, metric.name, field_name, value
+                                            ));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let configured_kpis = dashboard
+                .metrics
+                .iter()
+                .map(|metric| metric.name.as_str())
+                .collect::<Vec<_>>();
+            let declared_kpis = vertical.kpis.iter().map(String::as_str).collect::<Vec<_>>();
+            if configured_kpis != declared_kpis {
+                issues.push(format!(
+                    "[vertical:{}] kpis must match the configured defaultBi metric names and order",
+                    vertical.id
+                ));
             }
         }
     }
@@ -941,7 +1299,7 @@ fn run_docs() -> Result<(), String> {
     write("docs/INTEGRATION-MAP.md", &im)?;
 
     let mut vm = format!(
-        "# Gói ngành\n\n{header}Mỗi gói ngành chỉ là **cấu hình** (module nào bật, thuật ngữ, trường mở rộng, vai trò, KPI), không nhân bản mã nguồn. Khi tạo tenant với `vertical`, hệ thống tự áp dụng cả gói.\n\n**{} ngành**:\n\n",
+        "# Gói ngành\n\n{header}Mỗi gói ngành là **cấu hình** (module, thuật ngữ, trường mở rộng, vai trò, KPI và dashboard khởi đầu), không nhân bản mã nguồn. Khi tạo tenant với `vertical`, hệ thống tự áp dụng cả gói và tạo dashboard ngành từ entity nghiệp vụ đã cấu hình.\n\n**{} ngành**:\n\n",
         verticals.len()
     );
     for vertical in &verticals {
@@ -1001,7 +1359,16 @@ fn run_docs() -> Result<(), String> {
             "- **Dashboard summary entities:** {}\n",
             vertical.summary_entities.join(", ")
         ));
-        vm.push_str(&format!("- **KPI:** {}\n\n", vertical.kpis.join("; ")));
+        if let Some(dashboard) = &vertical.default_bi {
+            vm.push_str(&format!(
+                "- **Dashboard ngành:** {}; đếm `{}` và phân bố theo trạng thái\n",
+                dashboard.dashboard_name, dashboard.source
+            ));
+        }
+        vm.push_str(&format!(
+            "- **KPI đã cấu hình:** {}\n\n",
+            vertical.kpis.join("; ")
+        ));
     }
     write("docs/VERTICALS.md", &vm)?;
     let openapi = openapi::build(&registry);

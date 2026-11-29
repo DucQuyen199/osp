@@ -1,5 +1,6 @@
 import React from 'react';
 import { fmtMoney, uiText } from '../../../lib/i18n.ts';
+import { taxOptionLabel } from '../../../lib/tax.ts';
 import type { RecordRow } from '../../../types/erp.ts';
 import type { PurchaseOrderDraftLine, PurchaseRequisitionDraftLine } from '../hooks/usePurchaseDraftWorkflow.ts';
 
@@ -59,7 +60,7 @@ export function PurchaseOrderLinesEditor({ lines, products, unitsFor, taxes, tax
       <input className="input num u-max-w-160" aria-label={`${uiText('Đơn giá mua dòng')} ${index + 1}`} type="number" min="0.000001" step="any" required value={line.price} onChange={(event) => onUpdate(index, 'price', event.target.value)} />
       <select className="select" aria-label={`${uiText('Thuế dòng')} ${index + 1}`} value={line.tax} onChange={(event) => onUpdate(index, 'tax', event.target.value)}>
         <option value="">{uiText('Không thuế')}</option>
-        {taxes.map((tax) => <option key={tax.id} value={tax.id}>{tax.name} · {tax.rate}%</option>)}
+        {taxes.map((tax) => <option key={tax.id} value={tax.id}>{taxOptionLabel(tax)}</option>)}
       </select>
       <strong>{fmtMoney(lineValue(line, taxById))}</strong>
       {lines.length > 1 && <button className="btn btn-ghost btn-sm" type="button" aria-label={`${uiText('Xóa dòng')} ${index + 1}`} onClick={() => onRemove(index)}>{uiText('Bỏ')}</button>}

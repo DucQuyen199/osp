@@ -43,6 +43,7 @@ pub fn build(reg: &Registry) -> Value {
             "requestBody": { "required": true, "content": { "application/json": { "schema": {
                 "type": "object", "required": ["name", "admin"], "properties": {
                     "name": { "type": "string", "maxLength": 120 }, "vertical": { "type": "string" }, "modules": { "type": "array", "items": { "type": "string" } },
+                    "accountingStandard": { "type": "string", "enum": ["tt99_2025", "tt133_sme_2016"], "default": "tt99_2025" },
                     "admin": { "type": "object", "required": ["name", "email", "password"], "properties": { "name": { "type": "string" }, "email": { "type": "string", "format": "email" }, "password": { "type": "string", "minLength": 15, "maxLength": 200 } } }
                 }
             } } } },
@@ -400,6 +401,50 @@ pub fn build(reg: &Registry) -> Value {
                                 "additionalProperties": false,
                                 "properties": {
                                     "cancellation_reason": { "type": "string", "minLength": 1, "maxLength": 2000 }
+                                }
+                            } } }
+                        });
+                    }
+                    if def.qname() == "einvoice.einvoice" && action == "replace" {
+                        operation["description"] = json!(
+                            "Queue a SePay replacement invoice with the complete corrected buyer and line data. The original remains issued until SePay confirms the replacement."
+                        );
+                        operation["requestBody"] = json!({
+                            "required": true,
+                            "content": { "application/json": { "schema": {
+                                "type": "object",
+                                "required": ["correction_reason", "request_payload"],
+                                "additionalProperties": false,
+                                "properties": {
+                                    "correction_reason": { "type": "string", "minLength": 5, "maxLength": 255 },
+                                    "request_payload": { "type": "object", "description": "Complete corrected invoice payload in the same shape as the saved issuance snapshot." }
+                                }
+                            } } }
+                        });
+                    }
+                    if def.qname() == "einvoice.einvoice" && action == "adjust" {
+                        operation["description"] = json!(
+                            "Queue a SePay increase, decrease, combined, or buyer-information adjustment. The original remains issued or adjusted until SePay confirms the correction."
+                        );
+                        operation["parameters"]
+                            .as_array_mut()
+                            .expect("action parameters are an array")
+                            .push(json!({
+                                "name": "Idempotency-Key",
+                                "in": "header",
+                                "required": true,
+                                "schema": { "type": "string", "minLength": 1, "maxLength": 200 }
+                            }));
+                        operation["requestBody"] = json!({
+                            "required": true,
+                            "content": { "application/json": { "schema": {
+                                "type": "object",
+                                "required": ["adjustment_type", "correction_reason", "request_payload"],
+                                "additionalProperties": false,
+                                "properties": {
+                                    "adjustment_type": { "type": "string", "enum": ["increase", "decrease", "combined", "info"] },
+                                    "correction_reason": { "type": "string", "minLength": 5, "maxLength": 255 },
+                                    "request_payload": { "type": "object", "description": "Adjustment delta lines in items; information corrections also include corrected buyer details." }
                                 }
                             } } }
                         });

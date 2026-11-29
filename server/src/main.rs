@@ -96,6 +96,66 @@ async fn run() {
             .unwrap_or_else(|e| fatal(&e)),
     );
 
+    let upgrade_kernel = kernel.clone();
+    tokio::spawn(async move {
+        match upgrade_kernel
+            .ensure_default_vietnam_2026_tax_policies()
+            .await
+        {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(
+                count,
+                "Installed default Vietnam 2026 payroll tax policies for existing tenants"
+            ),
+            Err(error) => {
+                tracing::warn!(error = %error, "Could not check existing payroll tax policies")
+            }
+        }
+        match upgrade_kernel
+            .ensure_default_vietnam_2026_contribution_policies()
+            .await
+        {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(
+                count,
+                "Installed default Vietnam 2026 payroll contribution policies for existing tenants"
+            ),
+            Err(error) => {
+                tracing::warn!(error = %error, "Could not check existing payroll contribution policies")
+            }
+        }
+        match upgrade_kernel.ensure_default_inventory_warehouses().await {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(
+                count,
+                "Installed default inventory warehouses for existing tenants"
+            ),
+            Err(error) => {
+                tracing::warn!(error = %error, "Could not check existing inventory warehouses")
+            }
+        }
+        match upgrade_kernel.ensure_default_vietnam_vat_codes().await {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(
+                count,
+                "Installed default Vietnam VAT codes for existing tenants"
+            ),
+            Err(error) => {
+                tracing::warn!(error = %error, "Could not check existing Vietnam VAT codes")
+            }
+        }
+        match upgrade_kernel.ensure_vertical_bi_defaults().await {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(
+                count,
+                "Installed or upgraded default industry dashboards for existing tenants"
+            ),
+            Err(error) => {
+                tracing::warn!(error = %error, "Could not check existing industry dashboards")
+            }
+        }
+    });
+
     if process_role != "api" {
         spawn_scheduler(
             kernel.clone(),

@@ -7,7 +7,7 @@ import type { DecimalLike } from '../types/erp.ts';
 
 const FIELDS: Record<string, string> = {
   discount_pct: 'Chiết khấu (%)', discount_amount: 'Tiền chiết khấu', line_total: 'Thành tiền',
-  tax: 'Thuế', ticket_tax: 'Thuế vé', ticket_tax_rate: 'Thuế suất vé (%)', tax_rate: 'Thuế suất (%)', tax_name: 'Tên thuế', tax_amount: 'Tiền thuế', tax_total: 'Tổng thuế', net_amount: 'Tiền trước thuế',
+  tax: 'Thuế', ticket_tax: 'Thuế vé', ticket_tax_rate: 'Thuế suất vé (%)', tax_rate: 'Thuế suất (%)', tax_name: 'Tên thuế', vat_return_category: 'Phân loại tờ khai GTGT', tax_amount: 'Tiền thuế', tax_total: 'Tổng thuế', net_amount: 'Tiền trước thuế',
   from_warehouse: 'Kho xuất', to_warehouse: 'Kho nhận', adjustment_lines: 'Số lượng kiểm kê thực tế',
   name: 'Tên', title: 'Tiêu đề', subject: 'Chủ đề', code: 'Mã', sku: 'Mã SKU', number: 'Số', phone: 'Điện thoại', email: 'Email',
   address: 'Địa chỉ', note: 'Ghi chú', notes: 'Ghi chú', description: 'Mô tả', kind: 'Loại', type: 'Loại', status: 'Trạng thái',
@@ -16,7 +16,7 @@ const FIELDS: Record<string, string> = {
   uom: 'Đơn vị tính', category: 'Nhóm', parent: 'Thuộc', tracked: 'Theo dõi lô', active: 'Đang dùng', tax_code: 'Mã số thuế',
   is_customer: 'Là khách hàng', is_supplier: 'Là nhà cung cấp', branch: 'Chi nhánh', warehouse: 'Kho', rate: 'Tỷ lệ / Tỷ giá', ratio: 'Hệ số',
   source: 'Nguồn', source_id: 'Mã nguồn', owner: 'Phụ trách', stage: 'Giai đoạn', company: 'Công ty', due: 'Hạn', done: 'Hoàn thành',
-  lead: 'Lead', deal: 'Cơ hội', order_date: 'Ngày đặt', valid_until: 'Hiệu lực đến', shipping_address: 'Địa chỉ giao hàng',
+  lead: 'Lead', deal: 'Cơ hội', order_date: 'Ngày đặt', valid_from: 'Hiệu lực từ', valid_until: 'Hiệu lực đến', shipping_address: 'Địa chỉ giao hàng',
   method: 'Hình thức', payment_method: 'Phương thức chi', payment_date: 'Ngày chi', session: 'Ca bán', cashier: 'Thu ngân', channel: 'Kênh', domain: 'Tên miền', currency: 'Tiền tệ',
   budget: 'Ngân sách', start: 'Bắt đầu', end: 'Kết thúc', start_date: 'Từ ngày', end_date: 'Đến ngày', criteria: 'Tiêu chí', url: 'Đường dẫn',
   journal_entry: 'Bút toán đối ứng ngân hàng', payment: 'Payment ngân hàng',
@@ -62,10 +62,12 @@ const STATUS: Record<string, string> = {
   due: 'Đến hạn', booked: 'Đã đặt', available: 'Còn trống', vacant: 'Trống', growing: 'Đang trồng', todo: 'Cần làm', active: 'Đang hoạt động', pause: 'Tạm dừng',
   contacted: 'Đã liên hệ', qualified: 'Đủ điều kiện', disqualified: 'Không đạt', converted: 'Đã chuyển đổi', won: 'Thắng', lost: 'Thua',
   qualification: 'Sơ tuyển', discovery: 'Tìm hiểu nhu cầu', proposal: 'Đề xuất / báo giá', negotiation: 'Thương lượng', unclassified: 'Chưa phân loại',
-  sent: 'Đã gửi', accepted: 'Đã chấp nhận', rejected: 'Bị từ chối', confirmed: 'Đã xác nhận', partially_delivered: 'Đã giao một phần', delivered: 'Đã giao', cancelled: 'Đã hủy', completed: 'Hoàn tất',
+  taxable: 'Chịu thuế GTGT', exempt: 'Không chịu thuế GTGT', not_declared: 'Không kê khai, tính nộp thuế',
+  excluded_from_base: 'Không tính vào giá tính thuế GTGT', outside_scope: 'Ngoài phạm vi điều chỉnh VAT',
+  sent: 'Đã gửi', accepted: 'Đã chấp nhận', rejected: 'Bị từ chối', confirmed: 'Đã xác nhận', partially_delivered: 'Đã giao một phần', delivered: 'Đã giao', cancelled: 'Đã hủy', completed: 'Hoàn tất', adjusted: 'Đã điều chỉnh',
   refunded: 'Đã hoàn', placed: 'Đã đặt', approved: 'Đã duyệt', sourced: 'Đã chọn nhà cung cấp', received: 'Đã nhận', posted: 'Đã ghi sổ', reversed: 'Đã đảo bút toán', paid: 'Đã thanh toán', void: 'Đã hủy bỏ',
   in_progress: 'Đang thực hiện', quote_declined: 'Khách từ chối báo giá', doing: 'Đang làm', done: 'Xong', closed: 'Đã đóng', resolved: 'Đã xử lý', launched: 'Đang chạy', paused: 'Tạm dừng',
-  dispatched: 'Đã xuất phát', failed: 'Thất bại', issued: 'Đã phát hành', withdrawn: 'Đã rút', signed: 'Đã ký', sold: 'Đã bán', leased: 'Đã cho thuê', terminated: 'Đã chấm dứt',
+  dispatched: 'Đã xuất phát', failed: 'Thất bại', issued: 'Đã phát hành', replaced: 'Đã thay thế', withdrawn: 'Đã rút', signed: 'Đã ký', sold: 'Đã bán', leased: 'Đã cho thuê', terminated: 'Đã chấm dứt',
   superseded: 'Đã thay thế',
   expired: 'Hết hạn', disposed: 'Đã thanh lý', on_hold: 'Tạm hoãn', succeeded: 'Thành công', hired: 'Đã tuyển', resulted: 'Có kết quả', partially_dispensed: 'Đã cấp một phần', dispensed: 'Đã phát thuốc',
   checked_in: 'Đã nhận phòng/Check-in', checked_out: 'Đã trả phòng', arrived: 'Khách đã đến', no_show: 'Vắng mặt', occupied: 'Có khách', cleaning: 'Đang dọn', served: 'Đã phục vụ',
@@ -98,7 +100,7 @@ const ACTIONS: Record<string, string> = {
 };
 
 const TONE: Record<string, string[]> = {
-  success: ['won', 'paid', 'completed', 'delivered', 'approved', 'active', 'issued', 'signed', 'sold', 'resulted', 'done', 'succeeded', 'hired', 'converted', 'accepted',
+  success: ['won', 'paid', 'completed', 'delivered', 'approved', 'active', 'issued', 'replaced', 'signed', 'sold', 'resulted', 'done', 'succeeded', 'hired', 'converted', 'accepted',
     'resolved', 'received', 'posted', 'confirmed', 'dispensed', 'disbursed', 'harvested', 'published', 'ready', 'served', 'pass', 'leased', 'effective'],
   danger: ['lost', 'rejected', 'cancelled', 'failed', 'void', 'reversed', 'disqualified', 'defaulted', 'overdue', 'terminated', 'expired', 'declined', 'no_show', 'fail', 'lapsed', 'refunded', 'disposed', 'dropped'],
   warning: ['pending', 'due', 'on_hold', 'requested', 'queued', 'preparing', 'paused', 'pledged', 'cleaning', 'submitted', 'intake'],
@@ -201,7 +203,7 @@ const MODULE_DESCRIPTION_EN: Record<string, string> = {
   crm: 'Manage leads, sales opportunities, and customer activities. Winning an opportunity creates a sales order; converting a lead creates a customer.',
   document: 'Manage folders, versioned documents, and signature requests.',
   ecommerce: 'Manage online stores and web, app, or marketplace orders. Orders can create sales orders, invoices, stock issues, and shipments.',
-  einvoice: 'Create issuance requests when accounting invoices are posted. The Rust worker issues or cancels them through a configured HTTPS provider and stores results in PostgreSQL.',
+  einvoice: 'Create and track e-invoices from posted accounting documents, with issue, replacement, and cancellation operations through configured HTTPS providers.',
   events: 'Manage events, tickets, and check-in. Published ticket prices include configured tax; ticket sales record revenue and tax.',
   expense: 'Submit, approve, and reimburse employee expense claims.',
   'field-service': 'Manage work orders, technician dispatch, and used materials. Completion consumes inventory and creates an invoice.',

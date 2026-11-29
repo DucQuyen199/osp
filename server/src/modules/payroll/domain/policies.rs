@@ -234,6 +234,34 @@ pub(super) fn validate_contribution_policy(document: &Value) -> Vec<String> {
     ) {
         errors.push("Contribution basis must be salary or gross".into());
     }
+    if document.get("region").is_some_and(|value| {
+        !value.is_null()
+            && !value
+                .as_str()
+                .is_some_and(|region| matches!(region, "I" | "II" | "III" | "IV"))
+    }) {
+        errors.push("Contribution policy region must be I, II, III or IV".into());
+    }
+    if let Some(components) = document.get("components")
+        && !components.is_null()
+        && super::super::application::validate_contribution_components(
+            components,
+            document
+                .get("basis")
+                .and_then(Value::as_str)
+                .unwrap_or("salary"),
+            document
+                .get("employee_deductible_for_tax")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        )
+        .is_err()
+    {
+        errors.push(
+            "Contribution policy components must contain unique, valid insurance rates and bases"
+                .into(),
+        );
+    }
     for field in ["employee_rate", "employer_rate"] {
         if !decimal_field(document, field)
             .is_some_and(|rate| (Decimal::ZERO..=Decimal::ONE_HUNDRED).contains(&rate))
@@ -293,6 +321,11 @@ pub(super) fn validate_adjustment(document: &Value) -> Vec<String> {
         && document.get("taxable").and_then(Value::as_bool) == Some(false)
     {
         errors.push("The taxable flag applies to additions, not payroll deductions".into());
+    }
+    if document.get("kind").and_then(Value::as_str) == Some("deduction")
+        && document.get("insuranceable").and_then(Value::as_bool) == Some(true)
+    {
+        errors.push("The insuranceable flag applies to additions, not payroll deductions".into());
     }
     if document
         .get("reason")

@@ -1,5 +1,6 @@
 {
  "id": "finance",
+ "startRoute": "#/finance",
  "name": "Tài chính - Bảo hiểm",
  "description": "Công ty tài chính tiêu dùng, tín dụng vi mô, đại lý bảo hiểm.",
  "modules": [
@@ -371,11 +372,42 @@
   }
 },
  "summaryEntities": ["lending.loan", "insurance.policy", "insurance.claim", "accounting.invoice", "accounting.payment"],
- "setupEntities": ["master-data.party", "lending.loan"],
+ "setupEntities": ["master-data.party", "lending.loan", "insurance.policy"],
+ "defaultBi": {
+  "source": "lending.loan",
+  "label": "Khoản vay",
+  "dashboardName": "Tổng quan tín dụng & bảo hiểm",
+  "metrics": [
+   {
+    "name": "Khoản vay đang nợ xấu",
+    "source": "lending.loan",
+    "operation": "count",
+    "filters": {
+     "status": "defaulted"
+    }
+   },
+   {
+    "name": "Tổng gốc khoản vay đang ở trạng thái nợ xấu",
+    "source": "lending.loan",
+    "operation": "sum",
+    "field": "principal",
+    "filters": {
+     "status": "defaulted"
+    }
+   },
+   {
+    "name": "Khoản vay đã giải ngân",
+    "source": "lending.loan",
+    "operation": "count",
+    "filters": {
+     "status": "disbursed"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Dư nợ",
-  "Tỷ lệ nợ xấu (NPL)",
-  "Tỷ lệ phê duyệt",
-  "Tỷ lệ bồi thường"
+  "Khoản vay đang nợ xấu",
+  "Tổng gốc khoản vay đang ở trạng thái nợ xấu",
+  "Khoản vay đã giải ngân"
  ]
 }

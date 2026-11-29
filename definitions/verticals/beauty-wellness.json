@@ -1,5 +1,6 @@
 {
  "id": "beauty-wellness",
+ "startRoute": "#/wellness",
  "name": "Làm đẹp - Spa - Gym",
  "description": "Spa, salon, thẩm mỹ, phòng gym, yoga, trung tâm thể thao.",
  "modules": [
@@ -349,11 +350,42 @@
   }
 },
  "summaryEntities": ["booking.booking", "subscription.subscription", "pos.pos_order", "loyalty.member", "marketing.campaign"],
- "setupEntities": ["booking.service", "booking.resource"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse", "booking.service", "booking.resource"],
+ "defaultBi": {
+  "source": "booking.booking",
+  "label": "Lịch hẹn",
+  "dashboardName": "Tổng quan chăm sóc & wellness",
+  "metrics": [
+   {
+    "name": "Lịch hẹn vắng mặt",
+    "source": "booking.booking",
+    "operation": "count",
+    "filters": {
+     "status": "no_show"
+    }
+   },
+   {
+    "name": "Giá trị lịch hẹn đã hoàn tất",
+    "source": "booking.booking",
+    "operation": "sum",
+    "field": "price",
+    "filters": {
+     "status": "completed"
+    }
+   },
+   {
+    "name": "Hội viên đang hoạt động",
+    "source": "subscription.subscription",
+    "operation": "count",
+    "filters": {
+     "status": "active"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Tỷ lệ lấp đầy lịch",
-  "Tỷ lệ hội viên gia hạn",
-  "Doanh thu/kỹ thuật viên",
-  "Tỷ lệ no-show"
+  "Lịch hẹn vắng mặt",
+  "Giá trị lịch hẹn đã hoàn tất",
+  "Hội viên đang hoạt động"
  ]
 }

@@ -63,6 +63,93 @@ function TaxDocumentTable({ rows }: { rows: Array<Record<string, any>> }) {
   </table></div>;
 }
 
+function TaxReturnPreview({ preview }: { preview: Record<string, any> }) {
+  const lines: Array<[string, string, unknown]> = [
+    ['[23]', 'Giá trị hàng mua vào chưa thuế', preview.line23],
+    ['[24]', 'Thuế GTGT hàng mua vào', preview.line24],
+    ['[25]', 'Thuế đầu vào đề nghị khấu trừ', preview.line25],
+    ['[26]', 'Bán ra không chịu thuế GTGT', preview.line26],
+    ['[27]', 'Bán ra chịu thuế GTGT', preview.line27],
+    ['[28]', 'Thuế GTGT đầu ra', preview.line28],
+    ['[29]', 'Bán ra thuế suất 0%', preview.line29],
+    ['[30]', 'Bán ra thuế suất 5%', preview.line30],
+    ['[31]', 'Thuế GTGT bán ra 5%', preview.line31],
+    ['[32]', 'Bán ra nhóm thuế suất 10%', preview.line32],
+    ['[33]', 'Thuế GTGT nhóm thuế suất 10%', preview.line33],
+    ['[32a]', 'Bán ra không kê khai, tính nộp thuế', preview.line32a],
+    ['[32b]', 'Bán ra không tính vào giá tính thuế', preview.line32b],
+    ['[34a]', 'Bán ra ngoài phạm vi VAT', preview.line34a],
+    ['[34]', 'Tổng doanh thu bán ra', preview.line34],
+    ['[35]', 'Tổng thuế GTGT đầu ra', preview.line35],
+  ];
+  return <section className="card report-section">
+    <div className="card-head"><div><h2>{uiText('Bản đối chiếu tờ khai GTGT 01/GTGT')}</h2><span className="muted small">{uiText('Theo mẫu TT 89/2026 · kỳ đang chọn')}</span></div><span className="badge">{uiText(preview.readyForReview ? 'Cần rà soát trước khi nộp' : 'Còn thiếu phân loại')}</span></div>
+    <div className="card-pad stack-sm">
+      <div className="alert warning" role="status">{uiText('Đây là bản đối chiếu nội bộ, chưa phải hồ sơ khai thuế và không thể nộp trực tiếp.')}</div>
+      {Array.isArray(preview.readinessReasons) && preview.readinessReasons.length > 0 && <ul className="muted small">{preview.readinessReasons.map((reason: string, index: number) => <li key={`tax-return-note:${index}`}>{uiText(reason)}</li>)}</ul>}
+      <ReportTable headers={['Chỉ tiêu', 'Nội dung', 'Giá trị / ghi chú']} rows={[
+        ...lines.map(([code, label, value]) => [
+          code,
+          uiText(label),
+          value == null ? uiText('Cần xác nhận thủ công') : num(value as DecimalLike),
+        ]),
+        ['8%', uiText('Doanh thu cần rà soát hồ sơ giảm thuế'), num(preview.reduced8Base)],
+        [uiText('Chưa phân loại'), uiText('Cơ sở tính thuế'), num(preview.unclassifiedBase)],
+        [uiText('Chưa phân loại'), uiText('Tiền thuế'), num(preview.unclassifiedTax)],
+      ]} />
+      <p className="muted small">{uiText('Dòng chưa phân loại: {count}; dòng lệch nhóm thuế và tiền thuế: {mismatches}.').replace('{count}', String(preview.unclassifiedLineCount ?? 0)).replace('{mismatches}', String(preview.categoryTaxMismatchCount ?? 0))}</p>
+    </div>
+  </section>;
+}
+
+function csvCell(value: unknown): string {
+  const text = value == null ? '' : String(value);
+  const trimmed = text.trimStart();
+  const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed);
+  const safe = /^[=+\-@]/.test(trimmed) && !numeric ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function downloadTaxRegisterCsv(report: Record<string, any>): void {
+  const headers = [
+    'Ngày hạch toán', 'Loại', 'Mã chứng từ', 'Đối tác', 'Mã số thuế', 'Đồng tiền', 'Tỷ giá',
+    'Tổng tiền theo sổ', 'Tổng thuế theo sổ', 'Hàng hóa / dịch vụ', 'Thuế', 'Thuế suất (%)',
+    'Cơ sở tính thuế theo đồng cơ sở', 'Tiền thuế theo đồng cơ sở',
+  ].map(uiText);
+  const rows: unknown[][] = [headers];
+  for (const document of Array.isArray(report.documents) ? report.documents as Array<Record<string, any>> : []) {
+    const lines: Array<Record<string, any>> = Array.isArray(document.lines) ? document.lines : [];
+    const exportLines = lines.length ? lines : [{}];
+    exportLines.forEach((line, index) => {
+      const name = line.product_name || line.name || line.description || line.product || '';
+      const taxName = line.tax_name || (line.tax_rate == null ? uiText('Chưa phân loại') : uiText('Thuế'));
+      rows.push([
+        document.postingDate,
+        TAX_DOCUMENT_KIND[document.kind] ? uiText(TAX_DOCUMENT_KIND[document.kind]) : document.kind,
+        document.id,
+        document.counterparty,
+        document.taxCode,
+        document.currency,
+        document.exchangeRate,
+        index === 0 ? document.total : '',
+        index === 0 ? document.taxTotal : '',
+        name,
+        taxName,
+        line.tax_rate,
+        line.base_net_amount,
+        line.base_tax_amount,
+      ]);
+    });
+  }
+  const content = `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
+  const blobUrl = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
+  const anchor = document.createElement('a');
+  anchor.href = blobUrl;
+  anchor.download = `tax-register-${String(report.from || 'all')}-${String(report.to || 'all')}.csv`;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+}
+
 export interface AccountingReportResultsProps {
   mode: DataReportMode;
   report: Record<string, any>;
@@ -115,7 +202,8 @@ export default function AccountingReportResults({
       {mode === 'trial' && <section className="card report-section"><div className="card-pad"><ReportTable headers={['Mã TK', 'Tài khoản', 'Dư Nợ đầu', 'Dư Có đầu', 'Phát sinh Nợ', 'Phát sinh Có', 'Dư Nợ cuối', 'Dư Có cuối']} rows={(report.accounts || []).map((row: Record<string, any>) => [row.code, row.name, num(row.openingDebit), num(row.openingCredit), num(row.periodDebit), num(row.periodCredit), num(row.closingDebit), num(row.closingCredit)])} /></div></section>}
       {mode === 'tax' && <>
         <div className="stats"><Stat label="Thuế đầu ra thuần" value={report.outputTax} /><Stat label="Thuế đầu vào thuần" value={report.inputTax} /><Stat label="Chênh lệch đầu ra - đầu vào" value={report.netTaxPosition} /></div>
-        <section className="card report-section"><div className="card-head"><h2>{uiText('Tổng hợp theo thuế suất')}</h2><span className="muted small">{uiText('{invoices} invoices · {credits} credit notes · {bills} bills · {debits} debit notes').replace('{invoices}', String(report.invoiceCount ?? 0)).replace('{credits}', String(report.creditNoteCount ?? 0)).replace('{bills}', String(report.billCount ?? 0)).replace('{debits}', String(report.debitNoteCount ?? 0))}</span></div><div className="card-pad"><ReportTable headers={['Thuế', 'Thuế đầu ra', 'Cơ sở bán thuần', 'Thuế đầu vào', 'Cơ sở mua thuần', 'Thuế đầu ra thuần - đầu vào thuần']} rows={(report.byRate || []).map((row: Record<string, any>) => [row.taxRate == null ? (row.taxName ? `${row.taxName} · ${uiText('chưa phân loại')}` : uiText('chưa phân loại')) : `${row.taxName || uiText('Thuế')} · ${row.taxRate}%`, num(row.outputTax), num(row.taxableBase), num(row.inputTax), num(row.taxablePurchaseBase), num(row.netTaxPosition)])} /></div></section>
+        {report.vatReturnPreview && <TaxReturnPreview preview={report.vatReturnPreview} />}
+        <section className="card report-section"><div className="card-head"><h2>{uiText('Tổng hợp theo thuế suất')}</h2><span className="muted small">{uiText('{invoices} invoices · {credits} credit notes · {bills} bills · {debits} debit notes').replace('{invoices}', String(report.invoiceCount ?? 0)).replace('{credits}', String(report.creditNoteCount ?? 0)).replace('{bills}', String(report.billCount ?? 0)).replace('{debits}', String(report.debitNoteCount ?? 0))}</span><button className="btn btn-secondary btn-sm" type="button" onClick={() => downloadTaxRegisterCsv(report)}>{uiText('Xuất CSV')}</button></div><div className="card-pad"><ReportTable headers={['Thuế', 'Thuế đầu ra', 'Cơ sở bán thuần', 'Thuế đầu vào', 'Cơ sở mua thuần', 'Thuế đầu ra thuần - đầu vào thuần']} rows={(report.byRate || []).map((row: Record<string, any>) => [row.taxRate == null ? (row.taxName ? `${row.taxName} · ${uiText('chưa phân loại')}` : uiText('chưa phân loại')) : `${row.taxName || uiText('Thuế')} · ${row.taxRate}%`, num(row.outputTax), num(row.taxableBase), num(row.inputTax), num(row.taxablePurchaseBase), num(row.netTaxPosition)])} /></div></section>
         <section className="card report-section"><div className="card-head"><h2>{uiText('Chi tiết chứng từ thuế')}</h2><span className="muted small">{uiText('Mở rộng từng chứng từ để so sánh cơ sở tính thuế và tiền thuế.')}</span></div><div className="card-pad"><TaxDocumentTable rows={report.documents || []} /></div></section>
         <p className="muted small">{uiText('Sổ nội bộ tổng hợp theo ngày bút toán, gồm hóa đơn bán, credit note, bill mua và debit note đã ghi sổ. Đối chiếu thuế đầu vào với chứng từ và quy định trước khi kê khai.')}</p>
       </>}

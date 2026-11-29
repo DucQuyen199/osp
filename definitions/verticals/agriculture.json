@@ -1,5 +1,6 @@
 {
  "id": "agriculture",
+ "startRoute": "#/agriculture",
  "name": "Nông nghiệp - Thủy sản",
  "description": "Trang trại, hợp tác xã, chế biến nông sản, truy xuất nguồn gốc.",
  "modules": [
@@ -413,11 +414,39 @@
   }
 },
  "summaryEntities": ["agriculture.crop_cycle", "agriculture.harvest", "agriculture.farm", "inventory.stock_level", "purchasing.purchase_order"],
- "setupEntities": ["agriculture.farm", "master-data.party"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse", "agriculture.farm"],
+ "defaultBi": {
+  "source": "agriculture.crop_cycle",
+  "label": "Chu kỳ canh tác",
+  "dashboardName": "Tổng quan nông nghiệp",
+  "metrics": [
+   {
+    "name": "Chu kỳ canh tác đang sinh trưởng",
+    "source": "agriculture.crop_cycle",
+    "operation": "count",
+    "filters": {
+     "status": "growing"
+    }
+   },
+   {
+    "name": "Sản lượng quy đổi đã thu hoạch",
+    "source": "agriculture.harvest",
+    "operation": "sum",
+    "field": "base_qty"
+   },
+   {
+    "name": "Vụ mùa thất bại",
+    "source": "agriculture.crop_cycle",
+    "operation": "count",
+    "filters": {
+     "status": "failed"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Năng suất/ha",
-  "Chi phí vật tư/ha",
-  "Sản lượng theo vụ",
-  "Tồn kho nông sản"
+  "Chu kỳ canh tác đang sinh trưởng",
+  "Sản lượng quy đổi đã thu hoạch",
+  "Vụ mùa thất bại"
  ]
 }

@@ -132,9 +132,9 @@ export function useEventsOperationsWorkflow({
     } finally { setBusy(false); }
   }
 
-  async function scanTicket(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault(); setError(''); setNotice('');
-    const code = scanCode.trim().toUpperCase();
+  async function checkInCode(rawCode: string): Promise<void> {
+    setError(''); setNotice('');
+    const code = rawCode.trim().toUpperCase();
     if (!code) return;
     const ticket = tickets.find((item) => String(item.ticket_code || '').toUpperCase() === code);
     if (!ticket) { setError(t('Không tìm thấy mã vé. Kiểm tra mã rồi quét lại.')); return; }
@@ -148,9 +148,14 @@ export function useEventsOperationsWorkflow({
     await ticketAction(ticket, 'checked_in');
   }
 
+  async function scanTicket(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    await checkInCode(scanCode);
+  }
+
   return {
     selectedEventId, setSelectedEventId, scanCode, setScanCode, ticketMethods, setTicketMethods,
     refundReasons, setRefundReasons, eventForm, setEventForm, ticketForm, setTicketForm,
-    busy, notice, clockNow, createEvent, transitionEvent, reserveTicket, ticketAction, scanTicket,
+    busy, notice, clockNow, createEvent, transitionEvent, reserveTicket, ticketAction, scanTicket, checkInCode,
   };
 }

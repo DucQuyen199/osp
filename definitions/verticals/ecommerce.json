@@ -1,5 +1,6 @@
 {
  "id": "ecommerce",
+ "startRoute": "#/ecommerce",
  "name": "Thương mại điện tử",
  "description": "Shop online, thương hiệu D2C, bán trên sàn.",
  "modules": [
@@ -448,11 +449,52 @@
   }
 },
  "summaryEntities": ["ecommerce.web_order", "sales.sales_order", "inventory.stock_level", "purchasing.purchase_order", "accounting.invoice"],
- "setupEntities": ["master-data.party", "ecommerce.storefront"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse", "ecommerce.storefront"],
+ "defaultBi": {
+  "source": "ecommerce.web_order",
+  "label": "Đơn hàng trực tuyến",
+  "dashboardName": "Tổng quan thương mại điện tử",
+  "metrics": [
+   {
+    "name": "Đơn trực tuyến đã đặt",
+    "source": "ecommerce.web_order",
+    "operation": "count",
+    "filters": {
+     "status": "placed"
+    }
+   },
+   {
+    "name": "Doanh số đơn trực tuyến đã đặt",
+    "source": "ecommerce.web_order",
+    "operation": "sum",
+    "field": "total",
+    "filters": {
+     "status": "placed"
+    }
+   },
+   {
+    "name": "Giá trị đơn trực tuyến trung bình",
+    "source": "ecommerce.web_order",
+    "operation": "avg",
+    "field": "total",
+    "filters": {
+     "status": "placed"
+    }
+   },
+   {
+    "name": "Đơn trực tuyến đã hủy",
+    "source": "ecommerce.web_order",
+    "operation": "count",
+    "filters": {
+     "status": "cancelled"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Tỷ lệ chuyển đổi",
-  "AOV",
-  "Tỷ lệ hoàn trả",
-  "Chi phí thu hút khách hàng"
+  "Đơn trực tuyến đã đặt",
+  "Doanh số đơn trực tuyến đã đặt",
+  "Giá trị đơn trực tuyến trung bình",
+  "Đơn trực tuyến đã hủy"
  ]
 }

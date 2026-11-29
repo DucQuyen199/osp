@@ -3,7 +3,7 @@
  "name": "Tính lương",
  "description": "Bảng lương, phiếu lương. Phiếu lương được khóa theo bảng nháp; gửi bảng lương tạo yêu cầu duyệt, duyệt ghi bút toán và đánh dấu đã trả tạo payment.",
  "category": "people",
- "version": "0.9.0",
+ "version": "0.10.0",
  "depends": [
   "hrm",
   "accounting"
@@ -114,6 +114,8 @@
    "label": "Chính sách thuế lương",
    "fields": [
     { "name": "name", "type": "string", "required": true },
+    { "name": "legal_basis", "label": "Căn cứ pháp lý", "type": "string", "required": false },
+    { "name": "source_url", "label": "Nguồn chính thức", "type": "string", "required": false },
     { "name": "effective_from", "type": "date", "required": true },
     { "name": "effective_to", "type": "date", "required": false },
     { "name": "personal_allowance", "type": "money", "required": true },
@@ -140,6 +142,10 @@
    "label": "Chính sách đóng góp payroll",
    "fields": [
     { "name": "name", "type": "string", "required": true },
+    { "name": "legal_basis", "type": "string", "required": false },
+    { "name": "source_url", "type": "string", "required": false },
+    { "name": "region", "label": "Vùng đóng bảo hiểm", "type": "enum", "required": false, "options": ["I", "II", "III", "IV"] },
+    { "name": "components", "label": "Các khoản đóng và mức trần", "type": "json", "required": false },
     { "name": "effective_from", "type": "date", "required": true },
     { "name": "effective_to", "type": "date", "required": false },
     { "name": "basis", "type": "enum", "required": true, "options": ["salary", "gross"] },
@@ -203,6 +209,7 @@
     { "name": "kind", "type": "enum", "required": true, "options": ["addition", "deduction"] },
     { "name": "amount", "type": "money", "required": true },
     { "name": "taxable", "type": "bool", "required": false },
+    { "name": "insuranceable", "label": "Tính vào lương đóng bảo hiểm", "type": "bool", "required": false },
     { "name": "account", "type": "ref", "required": false, "ref": "accounting.account" },
     { "name": "reason", "type": "text", "required": true },
     { "name": "status", "type": "enum", "required": false, "options": ["draft", "submitted", "approved", "rejected"] }
@@ -380,7 +387,28 @@
      "system": true
     },
     {
+     "name": "contribution_region",
+     "label": "Vùng đóng bảo hiểm",
+     "type": "string",
+     "required": false,
+     "system": true
+    },
+    {
+     "name": "contribution_breakdown",
+     "label": "Chi tiết các khoản bảo hiểm",
+     "type": "json",
+     "required": false,
+     "system": true
+    },
+    {
      "name": "contribution_base",
+     "type": "money",
+     "required": false,
+     "system": true
+    },
+    {
+     "name": "contribution_salary_basis",
+     "label": "Tiền lương làm căn cứ đóng bảo hiểm",
      "type": "money",
      "required": false,
      "system": true

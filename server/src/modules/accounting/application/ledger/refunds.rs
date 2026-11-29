@@ -246,19 +246,29 @@ pub(super) async fn handle_event(
                 .await?
                 .is_none()
             {
-                let (party, method, tax_rate, tax_name, tax_amount): (
+                let (party, method, tax_rate, tax_name, vat_return_category, tax_amount): (
                     Option<Uuid>,
+                    Option<String>,
                     Option<String>,
                     Option<String>,
                     Option<String>,
                     Option<String>,
                 ) = tx
                     .query_opt(
-                        "SELECT party, method, tax_rate::text, tax_name, tax_amount::text FROM accounting__payment WHERE tenant_id = $1 AND id = $2",
+                        "SELECT party, method, tax_rate::text, tax_name, vat_return_category, tax_amount::text FROM accounting__payment WHERE tenant_id = $1 AND id = $2",
                         &[&tenant.id, &original_payment_id],
                     )
                     .await?
-                    .map(|row| (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4)))
+                    .map(|row| {
+                        (
+                            row.get(0),
+                            row.get(1),
+                            row.get(2),
+                            row.get(3),
+                            row.get(4),
+                            row.get(5),
+                        )
+                    })
                     .ok_or_else(|| {
                         crate::error::ApiError::internal("Ticket payment disappeared during refund")
                     })?;
@@ -277,6 +287,9 @@ pub(super) async fn handle_event(
                 }
                 if let Some(name) = tax_name {
                     data.insert("tax_name".into(), Value::String(name));
+                }
+                if let Some(category) = vat_return_category {
+                    data.insert("vat_return_category".into(), Value::String(category));
                 }
                 if let Some(tax) = tax_amount {
                     let refund_tax = if tax.starts_with('-') {

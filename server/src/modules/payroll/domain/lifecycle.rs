@@ -22,6 +22,10 @@ pub fn validate_update(entity: &str, current: &Value, patch: &Value) -> Vec<Stri
             if current.get("status").and_then(Value::as_str) == Some("approved")
                 && [
                     "name",
+                    "legal_basis",
+                    "source_url",
+                    "region",
+                    "components",
                     "effective_from",
                     "effective_to",
                     "personal_allowance",
@@ -49,6 +53,10 @@ pub fn validate_update(entity: &str, current: &Value, patch: &Value) -> Vec<Stri
                     "effective_from",
                     "effective_to",
                     "basis",
+                    "region",
+                    "components",
+                    "legal_basis",
+                    "source_url",
                     "monthly_base_cap",
                     "employee_rate",
                     "employer_rate",
@@ -69,7 +77,14 @@ pub fn validate_update(entity: &str, current: &Value, patch: &Value) -> Vec<Stri
                 current.get("status").and_then(Value::as_str),
                 Some("submitted" | "approved")
             ) && [
-                "employee", "period", "kind", "amount", "account", "reason", "taxable",
+                "employee",
+                "period",
+                "kind",
+                "amount",
+                "account",
+                "reason",
+                "taxable",
+                "insuranceable",
             ]
             .iter()
             .any(|field| patch.get(*field).is_some()) =>

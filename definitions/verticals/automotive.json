@@ -1,5 +1,6 @@
 {
  "id": "automotive",
+ "startRoute": "#/workshop",
  "name": "Ô tô - Xe máy",
  "description": "Đại lý, showroom, garage, trung tâm bảo hành.",
  "modules": [
@@ -397,11 +398,43 @@
   }
 },
  "summaryEntities": ["auto-service.repair_order", "auto-service.vehicle", "booking.booking", "inventory.stock_level", "accounting.invoice"],
- "setupEntities": ["master-data.party", "auto-service.vehicle"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse", "auto-service.vehicle"],
+ "defaultBi": {
+  "source": "auto-service.repair_order",
+  "label": "Lệnh sửa chữa",
+  "dashboardName": "Tổng quan garage",
+  "metrics": [
+   {
+    "name": "Lệnh sửa chữa đang thực hiện",
+    "source": "auto-service.repair_order",
+    "operation": "count",
+    "filters": {
+     "status": "in_progress"
+    }
+   },
+   {
+    "name": "Doanh thu lệnh sửa chữa đã bàn giao",
+    "source": "auto-service.repair_order",
+    "operation": "sum",
+    "field": "total",
+    "filters": {
+     "status": "delivered"
+    }
+   },
+   {
+    "name": "Giá trị trung bình lệnh sửa chữa đã bàn giao",
+    "source": "auto-service.repair_order",
+    "operation": "avg",
+    "field": "total",
+    "filters": {
+     "status": "delivered"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Số xe vào xưởng",
-  "Thời gian sửa chữa trung bình",
-  "Doanh thu phụ tùng",
-  "Tỷ lệ quay lại bảo dưỡng"
+  "Lệnh sửa chữa đang thực hiện",
+  "Doanh thu lệnh sửa chữa đã bàn giao",
+  "Giá trị trung bình lệnh sửa chữa đã bàn giao"
  ]
 }

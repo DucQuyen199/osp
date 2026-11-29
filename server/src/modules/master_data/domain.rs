@@ -1,5 +1,6 @@
 //! Pure invariants for shared ERP master data.
 use crate::money;
+use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
@@ -54,10 +55,28 @@ pub fn validate(entity: &str, document: &Value) -> Vec<String> {
                     errors.push("tax rate must be between 0 and 100".into());
                 }
             }
+            let valid_from = optional_date(document, "valid_from", &mut errors);
+            let valid_until = optional_date(document, "valid_until", &mut errors);
+            if let (Some(start), Some(end)) = (valid_from, valid_until) {
+                if start > end {
+                    errors.push("tax valid_from must be on or before valid_until".into());
+                }
+            }
         }
         _ => {}
     }
     errors
+}
+
+fn optional_date(document: &Value, field: &str, errors: &mut Vec<String>) -> Option<NaiveDate> {
+    let raw = document.get(field)?.as_str()?;
+    match NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
+        Ok(date) => Some(date),
+        Err(_) => {
+            errors.push(format!("{field} must be a valid ISO date"));
+            None
+        }
+    }
 }
 
 fn validate_rate(document: &Value, field: &str, exclusive: bool, errors: &mut Vec<String>) {

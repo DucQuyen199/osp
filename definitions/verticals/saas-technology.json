@@ -1,5 +1,6 @@
 {
  "id": "saas-technology",
+ "startRoute": "#/subscriptions",
  "name": "Công nghệ - SaaS",
  "description": "Công ty phần mềm, dịch vụ IT, startup sản phẩm số.",
  "modules": [
@@ -322,11 +323,41 @@
   }
 },
  "summaryEntities": ["subscription.subscription", "helpdesk.ticket", "payments.payment_txn", "project.project", "accounting.invoice"],
- "setupEntities": ["subscription.plan", "master-data.party"],
+ "setupEntities": ["master-data.party", "subscription.plan"],
+ "defaultBi": {
+  "source": "subscription.subscription",
+  "label": "Gói thuê bao",
+  "dashboardName": "Tổng quan SaaS",
+  "metrics": [
+   {
+    "name": "Thuê bao đang hoạt động",
+    "source": "subscription.subscription",
+    "operation": "count",
+    "filters": {
+     "status": "active"
+    }
+   },
+   {
+    "name": "Thuê bao đang tạm dừng",
+    "source": "subscription.subscription",
+    "operation": "count",
+    "filters": {
+     "status": "paused"
+    }
+   },
+   {
+    "name": "Thuê bao đã hủy",
+    "source": "subscription.subscription",
+    "operation": "count",
+    "filters": {
+     "status": "cancelled"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "MRR / ARR",
-  "Churn",
-  "LTV / CAC",
-  "Thời gian giải quyết ticket"
+  "Thuê bao đang hoạt động",
+  "Thuê bao đang tạm dừng",
+  "Thuê bao đã hủy"
  ]
 }

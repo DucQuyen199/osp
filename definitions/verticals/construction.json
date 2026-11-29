@@ -1,5 +1,6 @@
 {
  "id": "construction",
+ "startRoute": "#/construction",
  "name": "Xây dựng - Nội thất",
  "description": "Nhà thầu, thi công, thiết kế - nội thất.",
  "modules": [
@@ -452,11 +453,42 @@
   }
 },
  "summaryEntities": ["construction.site", "construction.boq", "construction.progress_claim", "project.project", "purchasing.purchase_order"],
- "setupEntities": ["project.project", "construction.site"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse", "project.project", "construction.site"],
+ "defaultBi": {
+  "source": "project.project",
+  "label": "Dự án",
+  "dashboardName": "Tổng quan công trường",
+  "metrics": [
+   {
+    "name": "Dự án đang thi công",
+    "source": "project.project",
+    "operation": "count",
+    "filters": {
+     "status": "active"
+    }
+   },
+   {
+    "name": "Ngân sách dự án đang thi công",
+    "source": "project.project",
+    "operation": "sum",
+    "field": "budget",
+    "filters": {
+     "status": "active"
+    }
+   },
+   {
+    "name": "Dự án đã hoàn thành",
+    "source": "project.project",
+    "operation": "count",
+    "filters": {
+     "status": "done"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Tiến độ so với kế hoạch",
-  "Chi phí thực tế vs dự toán",
-  "Công nợ thầu phụ",
-  "Vật tư hao hụt"
+  "Dự án đang thi công",
+  "Ngân sách dự án đang thi công",
+  "Dự án đã hoàn thành"
  ]
 }

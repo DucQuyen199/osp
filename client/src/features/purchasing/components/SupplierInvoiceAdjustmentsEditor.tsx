@@ -1,5 +1,6 @@
 import React from 'react';
 import { fmtDate, uiText } from '../../../lib/i18n.ts';
+import { taxOptionLabel } from '../../../lib/tax.ts';
 import type { RecordRow } from '../../../types/erp.ts';
 import type { SupplierInvoiceAdjustmentLine } from '../domain/purchasingSelectors.ts';
 
@@ -36,7 +37,7 @@ export default function SupplierInvoiceAdjustmentsEditor({ lines, onChange, rece
       <input className="input grow" aria-label={`${uiText('Mô tả điều chỉnh hóa đơn')} ${index + 1}`} placeholder={uiText('Mô tả: vận chuyển, giảm giá...')} value={line.description} onChange={(event) => update(index, { description: event.target.value })} />
       <input className="input num u-max-w-150" aria-label={`${uiText('Số tiền điều chỉnh hóa đơn')} ${index + 1}`} type="number" min="0" step="any" placeholder={`${uiText('Số tiền')} (${currencyCode})`} value={line.amount} onChange={(event) => update(index, { amount: event.target.value })} />
       <select className="input" aria-label={`${uiText('Thuế điều chỉnh hóa đơn')} ${index + 1}`} value={line.tax || ''} onChange={(event) => update(index, { tax: event.target.value })}>
-        <option value="">{uiText('Không chịu thuế')}</option>{taxes.map((tax) => <option key={tax.id} value={tax.id}>{tax.name} · {tax.rate}%</option>)}
+        <option value="">{uiText('Không chịu thuế')}</option>{taxes.map((tax) => <option key={tax.id} value={tax.id}>{taxOptionLabel(tax)}</option>)}
       </select>
       <button className="btn btn-ghost btn-sm" type="button" aria-label={`${uiText('Xóa điều chỉnh hóa đơn')} ${index + 1}`} onClick={() => onChange(lines.filter((_, i) => i !== index))}>{uiText('Xóa')}</button>
     </div>)}

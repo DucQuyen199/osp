@@ -10,9 +10,10 @@ import { useAuthWorkflow } from './hooks/useAuthWorkflow.ts';
 const t: TranslateFn = (text) => uiTextWith(text, authEnglish);
 
 interface CatalogResponse {
-  modules: unknown[];
+  modules: Array<{ id: string; name: string }>;
   verticals: AuthVerticalItem[];
   signup?: boolean;
+  emailTransportConfigured?: boolean;
   oidc?: boolean;
   demo?: boolean;
 }
@@ -72,16 +73,18 @@ export default function AuthPage({ route, onSignedIn }: AuthPageProps) {
         <button className="btn btn-ghost" type="button" onClick={() => chooseMode('forgot')}>{t('Quên mật khẩu?')}</button>
         <button className="btn btn-ghost" type="button" onClick={() => { setError(''); setNotice(''); setMode('verify-request'); }}>{t('Gửi lại email xác minh')}</button>
       </form> : mode === 'signup' ? <form className="stack" onSubmit={signup}>
-        <AuthVerticalPicker verticals={catalog.verticals} value={vertical} onChange={setVertical} t={t} />
+        {!catalog.emailTransportConfigured && <div className="alert warning" role="status">{t('Máy chủ chưa cấu hình gửi email. Hãy cấu hình SMTP hoặc OSP_COMM_EMAIL_ENDPOINT trước khi tạo doanh nghiệp; tài khoản cần xác minh email mới đăng nhập được.')}</div>}
+        <AuthVerticalPicker verticals={catalog.verticals} modules={catalog.modules} value={vertical} onChange={setVertical} t={t} />
         <fieldset className="field"><legend className="label">{t('2. Thông tin doanh nghiệp')}</legend>
           <div className="form-grid">
             <div className="field full"><label htmlFor="signup-company">{t('Tên doanh nghiệp')}</label><input className="input" id="signup-company" name="company" required autoComplete="organization" /></div>
+            <div className="field full"><label htmlFor="signup-accounting-standard">{t('Chế độ kế toán')}</label><select className="select" id="signup-accounting-standard" name="accountingStandard" defaultValue="tt99_2025"><option value="tt99_2025">{t('Doanh nghiệp — Thông tư 99/2025/TT-BTC')}</option><option value="tt133_sme_2016">{t('Doanh nghiệp nhỏ và vừa — Thông tư 133/2016/TT-BTC')}</option></select><p className="hint">{t('Chọn chế độ doanh nghiệp đang áp dụng; hệ thống sẽ tạo sẵn danh mục tài khoản tương ứng.')}</p></div>
             <div className="field"><label htmlFor="signup-admin">{t('Tên người quản trị')}</label><input className="input" id="signup-admin" name="adminName" required autoComplete="name" /></div>
             <div className="field"><label htmlFor="signup-email">{t('Email đăng nhập')}</label><input className="input" id="signup-email" name="email" type="email" required autoComplete="username" /></div>
             <div className="field full"><label htmlFor="signup-password">{t('Mật khẩu')}</label><input className="input" id="signup-password" name="password" type="password" required minLength={15} maxLength={200} autoComplete="new-password" /><p className="hint">{t('Tối thiểu 15 ký tự.')}</p></div>
           </div>
         </fieldset>
-        <button className="btn btn-primary" type="submit" disabled={Boolean(busy)}>{t(busy === 'signup' ? 'Đang tạo doanh nghiệp…' : 'Tạo doanh nghiệp')}</button>
+        <button className="btn btn-primary" type="submit" disabled={Boolean(busy) || !catalog.emailTransportConfigured}>{t(busy === 'signup' ? 'Đang tạo doanh nghiệp…' : 'Tạo doanh nghiệp')}</button>
       </form> : mode === 'forgot' ? <form className="stack" onSubmit={requestReset}>
         <div className="field"><label htmlFor="reset-tenant">{t('Mã doanh nghiệp')}</label><input className="input mono" id="reset-tenant" name="tenantId" required defaultValue={new URLSearchParams(location.search).get('tenant') || ''} /></div>
         <div className="field"><label htmlFor="reset-email">{t('Email đăng nhập')}</label><input className="input" id="reset-email" name="email" type="email" autoComplete="email" required /></div>

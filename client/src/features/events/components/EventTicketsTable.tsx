@@ -27,6 +27,7 @@ interface EventTicketsTableProps {
   statusLabel: (status: string) => string;
   price: (value: DecimalLike) => string;
   t: TranslateFn;
+  onPrint: (ticket: TicketRow) => void;
   onMethodChange: (ticket: TicketRow, value: string) => void;
   onRefundReasonChange: (ticket: TicketRow, value: string) => void;
   onAction: (ticket: TicketRow, action: string) => void;
@@ -45,6 +46,7 @@ export default function EventTicketsTable({
   statusLabel,
   price,
   t,
+  onPrint,
   onMethodChange,
   onRefundReasonChange,
   onAction,
@@ -58,6 +60,7 @@ export default function EventTicketsTable({
       <td>{statusLabel(ticket.status || '')}{ticket.method && <div className="small muted">{statusLabel(ticket.method)}</div>}</td>
       <td>{ticket.reservation_expires_at ? fmtDateTime(ticket.reservation_expires_at) : '—'}{ticket.status === 'reserved' && ticket.expired && <div className="small muted">{t('Đã hết hạn; tác vụ nền sẽ giải phóng chỗ.')}</div>}</td>
       <td className="row wrap">
+        {['sold', 'checked_in'].includes(ticket.status || '') && ticket.ticket_code && <button className="btn btn-secondary btn-sm" type="button" disabled={busy} onClick={() => onPrint(ticket)}>{t('In vé')}</button>}
         {ticket.status === 'reserved' && permissions.sell && permissions.update && <>
           <select className="select" aria-label={t('Phương thức thanh toán vé')} value={ticketMethods[ticket.id] || ticket.method || ''} onChange={(event) => onMethodChange(ticket, event.target.value)}>
             <option value="">{t('Phương thức')}</option>

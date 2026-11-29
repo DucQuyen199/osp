@@ -18,20 +18,48 @@ pub fn validate_update(entity: &str, current: &Value, patch: &Value) -> Vec<Stri
         return Vec::new();
     }
     let mut errors = Vec::new();
-    for field in [
-        "invoice",
-        "request_payload",
-        "attempts",
-        "attempt_history",
-        "retry_at",
-    ] {
+    for field in ["invoice", "attempts", "attempt_history", "retry_at"] {
         if patch.get(field).is_some() {
             errors.push(format!("{field} is maintained by the e-invoice workflow"));
         }
     }
+    let correction_can_be_corrected = matches!(
+        current.get("operation").and_then(Value::as_str),
+        Some("replace" | "adjust")
+    ) && current.get("status").and_then(Value::as_str)
+        == Some("failed")
+        && current.get("provider_reference").is_none_or(Value::is_null)
+        && current.get("provider_response").is_none_or(|value| {
+            value.is_null() || value.as_object().is_some_and(serde_json::Map::is_empty)
+        });
+    if (patch.get("request_payload").is_some() || patch.get("correction_reason").is_some())
+        && !correction_can_be_corrected
+    {
+        errors.push(
+            "Only a failed correction with no provider request may have its invoice data corrected"
+                .into(),
+        );
+    }
+    if patch.get("request_payload").is_some() && correction_can_be_corrected {
+        for field in ["original_invoice_reference_code", "provider_reference_code"] {
+            let saved = current
+                .get("request_payload")
+                .and_then(|value| value.get(field))
+                .filter(|value| !value.is_null());
+            let updated = patch
+                .get("request_payload")
+                .and_then(|value| value.get(field))
+                .filter(|value| !value.is_null());
+            if saved != updated {
+                errors.push(format!(
+                    "{field} is assigned by the e-invoice correction workflow"
+                ));
+            }
+        }
+    }
     if matches!(
         current.get("status").and_then(Value::as_str),
-        Some("issued" | "cancelled")
+        Some("issued" | "replaced" | "adjusted" | "cancelled")
     ) && [
         "provider",
         "serial",
@@ -108,6 +136,22 @@ pub fn validate_action(entity: &str, action: &str, document: &Value) -> Vec<Stri
             }
             if action == "retry_due" && !retry_is_due(document) {
                 errors.push("The e-invoice retry is not due yet".into());
+            }
+        }
+        "retry_replacement" | "retry_replacement_due" => {
+            if document.get("operation").and_then(Value::as_str) != Some("replace") {
+                errors.push("Only a replacement invoice request can use this retry action".into());
+            }
+            if action == "retry_replacement_due" && !retry_is_due(document) {
+                errors.push("The e-invoice replacement retry is not due yet".into());
+            }
+        }
+        "retry_adjustment" | "retry_adjustment_due" => {
+            if document.get("operation").and_then(Value::as_str) != Some("adjust") {
+                errors.push("Only an adjustment invoice request can use this retry action".into());
+            }
+            if action == "retry_adjustment_due" && !retry_is_due(document) {
+                errors.push("The e-invoice adjustment retry is not due yet".into());
             }
         }
         "retry_cancellation" | "retry_cancellation_due" => {
@@ -207,10 +251,15 @@ pub fn prepare_action(entity: &str, action: &str, document: &mut Map<String, Val
         || !matches!(
             action,
             "cancel_requested"
+                | "replaced"
                 | "withdrawn"
                 | "failed"
                 | "retry"
                 | "retry_due"
+                | "retry_replacement"
+                | "retry_replacement_due"
+                | "retry_adjustment"
+                | "retry_adjustment_due"
                 | "retry_cancellation"
                 | "retry_cancellation_due"
         )

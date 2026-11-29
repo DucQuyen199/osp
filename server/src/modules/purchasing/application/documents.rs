@@ -280,6 +280,7 @@ async fn prepare_document_with_lock(
         document.get("status").and_then(Value::as_str),
         Some("draft" | "rejected")
     );
+    let effective_tax_date = crate::modules::master_data::effective_tax_date(tenant, document);
     let Some(lines) = document.get_mut("lines").and_then(Value::as_array_mut) else {
         return Ok(Vec::new());
     };
@@ -296,6 +297,7 @@ async fn prepare_document_with_lock(
             errors.push(format!("lines[{}] phải là một dòng hàng", index + 1));
             continue;
         };
+        line.remove("vat_return_category");
         let Some(product_id) = line
             .get("product")
             .and_then(Value::as_str)
@@ -415,7 +417,7 @@ async fn prepare_document_with_lock(
                 continue;
             }
             if let Some(source) = source_line {
-                for field in ["tax", "tax_rate", "tax_name"] {
+                for field in ["tax", "tax_rate", "tax_name", "vat_return_category"] {
                     if let Some(value) = source.get(field) {
                         line.insert(field.into(), value.clone());
                     } else {
@@ -456,7 +458,7 @@ async fn prepare_document_with_lock(
                         source.get("tax_rate").cloned().unwrap_or(json!(0)),
                     );
                 } else {
-                    for field in ["tax", "tax_rate", "tax_name"] {
+                    for field in ["tax", "tax_rate", "tax_name", "vat_return_category"] {
                         if let Some(value) = source.get(field) {
                             line.insert(field.into(), value.clone());
                         } else {
@@ -630,6 +632,7 @@ async fn prepare_document_with_lock(
             entity,
             "purchase_order" | "purchase_return" | "purchase_receipt" | "supplier_invoice"
         ) {
+            let mut vat_return_category: Option<String> = None;
             let tax_rate = if entity == "supplier_invoice"
                 && let Some(tax_id) = line.get("tax").and_then(Value::as_str)
             {
@@ -638,7 +641,7 @@ async fn prepare_document_with_lock(
                     continue;
                 };
                 let tax = tx.query_opt(
-                    &format!("SELECT name, rate::text FROM master_data__tax WHERE tenant_id = $1 AND id = $2{lock}"),
+                    &format!("SELECT name, rate::text, valid_from::text, valid_until::text, vat_return_category FROM master_data__tax WHERE tenant_id = $1 AND id = $2{lock}"),
                     &[&tenant.id, &tax_id],
                 ).await?;
                 let Some(tax) = tax else {
@@ -648,7 +651,20 @@ async fn prepare_document_with_lock(
                     ));
                     continue;
                 };
-                line.insert("tax_name".into(), json!(tax.get::<_, String>(0)));
+                let tax_name: String = tax.get(0);
+                let valid_from: Option<String> = tax.get(2);
+                let valid_until: Option<String> = tax.get(3);
+                if let Some(message) = crate::modules::master_data::tax_validity_message(
+                    &tax_name,
+                    valid_from.as_deref(),
+                    valid_until.as_deref(),
+                    &effective_tax_date,
+                ) {
+                    errors.push(format!("Tax on invoice line {}: {message}", index + 1));
+                    continue;
+                }
+                line.insert("tax_name".into(), json!(tax_name));
+                vat_return_category = tax.get(4);
                 let Some(rate) = money::decimal_str(&tax.get::<_, String>(1)) else {
                     errors.push(format!("Tax rate on invoice line {} is invalid", index + 1));
                     continue;
@@ -664,6 +680,7 @@ async fn prepare_document_with_lock(
             } else if entity == "supplier_invoice" {
                 line.remove("tax");
                 line.remove("tax_name");
+                line.remove("vat_return_category");
                 Decimal::ZERO
             } else if matches!(entity, "purchase_return" | "purchase_receipt") {
                 let rate = line
@@ -687,7 +704,7 @@ async fn prepare_document_with_lock(
                     continue;
                 };
                 let tax = tx.query_opt(
-                    &format!("SELECT name, rate::text FROM master_data__tax WHERE tenant_id = $1 AND id = $2{lock}"),
+                    &format!("SELECT name, rate::text, valid_from::text, valid_until::text, vat_return_category FROM master_data__tax WHERE tenant_id = $1 AND id = $2{lock}"),
                     &[&tenant.id, &tax_id],
                 ).await?;
                 let Some(tax) = tax else {
@@ -697,7 +714,20 @@ async fn prepare_document_with_lock(
                     ));
                     continue;
                 };
-                line.insert("tax_name".into(), json!(tax.get::<_, String>(0)));
+                let tax_name: String = tax.get(0);
+                let valid_from: Option<String> = tax.get(2);
+                let valid_until: Option<String> = tax.get(3);
+                if let Some(message) = crate::modules::master_data::tax_validity_message(
+                    &tax_name,
+                    valid_from.as_deref(),
+                    valid_until.as_deref(),
+                    &effective_tax_date,
+                ) {
+                    errors.push(format!("Tax on purchase line {}: {message}", index + 1));
+                    continue;
+                }
+                line.insert("tax_name".into(), json!(tax_name));
+                vat_return_category = tax.get(4);
                 let rate_text: String = tax.get(1);
                 let Some(rate) = money::decimal_str(&rate_text) else {
                     errors.push(format!(
@@ -717,6 +747,7 @@ async fn prepare_document_with_lock(
             } else {
                 line.remove("tax");
                 line.remove("tax_name");
+                line.remove("vat_return_category");
                 Decimal::ZERO
             };
             if let (Some(qty), Some(price)) = (
@@ -761,6 +792,9 @@ async fn prepare_document_with_lock(
                 line.insert("tax_rate".into(), rate);
                 line.insert("tax_amount".into(), tax);
                 line.insert("line_total".into(), line_total);
+                if let Some(category) = vat_return_category {
+                    line.insert("vat_return_category".into(), json!(category));
+                }
                 total = next_total;
                 tax_total = next_tax_total;
                 if entity == "supplier_invoice"
@@ -804,6 +838,7 @@ async fn prepare_document_with_lock(
                 ));
                 continue;
             };
+            line.remove("vat_return_category");
             let kind = line
                 .get("kind")
                 .and_then(Value::as_str)
@@ -925,7 +960,7 @@ async fn prepare_document_with_lock(
                     continue;
                 };
                 let tax = tx.query_opt(
-                    &format!("SELECT name, rate::text FROM master_data__tax WHERE tenant_id = $1 AND id = $2{lock}"),
+                    &format!("SELECT name, rate::text, valid_from::text, valid_until::text, vat_return_category FROM master_data__tax WHERE tenant_id = $1 AND id = $2{lock}"),
                     &[&tenant.id, &tax_id],
                 ).await?;
                 let Some(tax) = tax else {
@@ -935,6 +970,21 @@ async fn prepare_document_with_lock(
                     ));
                     continue;
                 };
+                let tax_name: String = tax.get(0);
+                let valid_from: Option<String> = tax.get(2);
+                let valid_until: Option<String> = tax.get(3);
+                if let Some(message) = crate::modules::master_data::tax_validity_message(
+                    &tax_name,
+                    valid_from.as_deref(),
+                    valid_until.as_deref(),
+                    &effective_tax_date,
+                ) {
+                    errors.push(format!(
+                        "Tax on invoice adjustment {}: {message}",
+                        index + 1
+                    ));
+                    continue;
+                }
                 let Some(rate) = money::decimal_str(&tax.get::<_, String>(1)) else {
                     errors.push(format!(
                         "Invoice adjustment {} tax rate is invalid",
@@ -949,10 +999,14 @@ async fn prepare_document_with_lock(
                     ));
                     continue;
                 }
-                line.insert("tax_name".into(), json!(tax.get::<_, String>(0)));
+                line.insert("tax_name".into(), json!(tax_name));
+                if let Some(category) = tax.get::<_, Option<String>>(4) {
+                    line.insert("vat_return_category".into(), json!(category));
+                }
                 rate
             } else {
                 line.remove("tax_name");
+                line.remove("vat_return_category");
                 Decimal::ZERO
             };
             let Some((_, _, tax_amount, _)) =

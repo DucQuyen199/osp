@@ -160,7 +160,7 @@ pub(super) async fn handle_event(
                            COALESCE(sum(income_tax), 0)::text, \
                            COALESCE(sum(employee_contribution), 0)::text, \
                            COALESCE(sum(employer_contribution), 0)::text, \
-                           count(DISTINCT tax_policy), count(DISTINCT contribution_policy) \
+                           count(DISTINCT tax_policy) \
                          FROM payroll__payslip WHERE tenant_id = $1 AND run = $2",
                         &[&tenant.id, &run_id],
                     )
@@ -171,7 +171,6 @@ pub(super) async fn handle_event(
                 let employee_contribution_total = decimal_column(&totals, 3)?;
                 let employer_contribution_total = decimal_column(&totals, 4)?;
                 let tax_policy_count: i64 = totals.get(5);
-                let contribution_policy_count: i64 = totals.get(6);
                 if gross_total <= Decimal::ZERO
                     || !crate::money::within_tolerance(net_total, amount, amount_tolerance())
                     || gross_total
@@ -181,7 +180,6 @@ pub(super) async fn handle_event(
                     || employee_contribution_total < Decimal::ZERO
                     || employer_contribution_total < Decimal::ZERO
                     || tax_policy_count > 1
-                    || contribution_policy_count > 1
                 {
                     return Err(crate::error::ApiError::validation(
                         event_type,
@@ -250,60 +248,73 @@ pub(super) async fn handle_event(
                     || employer_contribution_total > amount_tolerance()
                 {
                     let contribution_accounts = tx
-                        .query_opt(
-                            "SELECT policy.liability_account, policy.employer_expense_account FROM payroll__payslip payslip JOIN payroll__contribution_policy policy ON policy.tenant_id = payslip.tenant_id AND policy.id = payslip.contribution_policy WHERE payslip.tenant_id = $1 AND payslip.run = $2 AND payslip.contribution_policy IS NOT NULL LIMIT 1 FOR SHARE OF policy",
+                        .query(
+                            "SELECT policy.liability_account, policy.employer_expense_account, \
+                               COALESCE(sum(payslip.employee_contribution), 0)::text, \
+                               COALESCE(sum(payslip.employer_contribution), 0)::text \
+                             FROM payroll__payslip payslip \
+                             JOIN payroll__contribution_policy policy ON policy.tenant_id = payslip.tenant_id AND policy.id = payslip.contribution_policy \
+                             WHERE payslip.tenant_id = $1 AND payslip.run = $2 AND payslip.contribution_policy IS NOT NULL \
+                             GROUP BY policy.liability_account, policy.employer_expense_account \
+                             ORDER BY policy.liability_account, policy.employer_expense_account",
                             &[&tenant.id, &run_id],
                         )
-                        .await?
-                        .map(|row| (row.get::<_, Uuid>(0), row.get::<_, Uuid>(1)))
-                        .ok_or_else(|| {
-                            crate::error::ApiError::validation(
-                                event_type,
-                                vec!["Payroll contributions require an approved contribution policy and accounts".into()],
-                            )
-                        })?;
-                    let (liability_account, employer_expense_account) = contribution_accounts;
-                    let liability_kind = tx
-                        .query_opt(
-                            "SELECT kind FROM accounting__account WHERE tenant_id = $1 AND id = $2 FOR SHARE",
-                            &[&tenant.id, &liability_account],
-                        )
-                        .await?
-                        .map(|row| row.get::<_, String>(0));
-                    let expense_kind = tx
-                        .query_opt(
-                            "SELECT kind FROM accounting__account WHERE tenant_id = $1 AND id = $2 FOR SHARE",
-                            &[&tenant.id, &employer_expense_account],
-                        )
-                        .await?
-                        .map(|row| row.get::<_, String>(0));
-                    if liability_kind.as_deref() != Some("liability")
-                        || expense_kind.as_deref() != Some("expense")
-                    {
+                        .await?;
+                    if contribution_accounts.is_empty() {
                         return Err(crate::error::ApiError::validation(
                             event_type,
-                            vec!["Contribution liability and employer expense accounts must retain their configured account kinds".into()],
+                            vec!["Payroll contributions require an approved contribution policy and accounts".into()],
                         ));
                     }
-                    if employer_contribution_total > amount_tolerance() {
-                        lines.push(journal_line_decimal(
-                            employer_expense_account,
-                            employer_contribution_total,
-                            Decimal::ZERO,
-                        )?);
-                    }
-                    let contribution_liability_total = employee_contribution_total
-                        .checked_add(employer_contribution_total)
-                        .ok_or_else(|| crate::error::ApiError::validation(
-                            event_type,
-                            vec!["Payroll contribution liability exceeds the supported decimal range".into()],
-                        ))?;
-                    if contribution_liability_total > amount_tolerance() {
-                        lines.push(journal_line_decimal(
-                            liability_account,
-                            Decimal::ZERO,
-                            contribution_liability_total,
-                        )?);
+                    for contribution_account_row in contribution_accounts {
+                        let liability_account: Uuid = contribution_account_row.get(0);
+                        let employer_expense_account: Uuid = contribution_account_row.get(1);
+                        let employee_amount = decimal_column(&contribution_account_row, 2)?;
+                        let employer_amount = decimal_column(&contribution_account_row, 3)?;
+                        let liability_kind = tx
+                            .query_opt(
+                                "SELECT kind FROM accounting__account WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                                &[&tenant.id, &liability_account],
+                            )
+                            .await?
+                            .map(|row| row.get::<_, String>(0));
+                        let expense_kind = tx
+                            .query_opt(
+                                "SELECT kind FROM accounting__account WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                                &[&tenant.id, &employer_expense_account],
+                            )
+                            .await?
+                            .map(|row| row.get::<_, String>(0));
+                        if liability_kind.as_deref() != Some("liability")
+                            || expense_kind.as_deref() != Some("expense")
+                        {
+                            return Err(crate::error::ApiError::validation(
+                                event_type,
+                                vec!["Contribution liability and employer expense accounts must retain their configured account kinds".into()],
+                            ));
+                        }
+                        if employer_amount > amount_tolerance() {
+                            lines.push(journal_line_decimal(
+                                employer_expense_account,
+                                employer_amount,
+                                Decimal::ZERO,
+                            )?);
+                        }
+                        let liability_amount = employee_amount
+                            .checked_add(employer_amount)
+                            .ok_or_else(|| {
+                                crate::error::ApiError::validation(
+                                    event_type,
+                                    vec!["Payroll contribution liability exceeds the supported decimal range".into()],
+                                )
+                            })?;
+                        if liability_amount > amount_tolerance() {
+                            lines.push(journal_line_decimal(
+                                liability_account,
+                                Decimal::ZERO,
+                                liability_amount,
+                            )?);
+                        }
                     }
                 }
                 if income_tax_total > amount_tolerance() {

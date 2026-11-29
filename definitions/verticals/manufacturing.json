@@ -1,5 +1,6 @@
 {
  "id": "manufacturing",
+ "startRoute": "#/reports/manufacturing/wip",
  "name": "Sản xuất",
  "description": "Nhà máy, xưởng sản xuất, gia công, lắp ráp.",
  "modules": [
@@ -496,11 +497,43 @@
   }
 },
  "summaryEntities": ["manufacturing.production_order", "manufacturing.rework_order", "quality.inspection", "inventory.stock_level", "purchasing.purchase_order"],
- "setupEntities": ["master-data.product", "manufacturing.bom"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse", "manufacturing.bom"],
+ "defaultBi": {
+  "source": "manufacturing.production_order",
+  "label": "Lệnh sản xuất",
+  "dashboardName": "Tổng quan sản xuất",
+  "metrics": [
+   {
+    "name": "Lệnh sản xuất hoàn tất",
+    "source": "manufacturing.production_order",
+    "operation": "count",
+    "filters": {
+     "status": "done"
+    }
+   },
+   {
+    "name": "Sản lượng đạt theo lệnh hoàn tất",
+    "source": "manufacturing.production_order",
+    "operation": "sum",
+    "field": "good_qty",
+    "filters": {
+     "status": "done"
+    }
+   },
+   {
+    "name": "Sản lượng phế phẩm theo lệnh hoàn tất",
+    "source": "manufacturing.production_order",
+    "operation": "sum",
+    "field": "scrap_qty",
+    "filters": {
+     "status": "done"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "OEE",
-  "Tỷ lệ phế phẩm",
-  "Tiến độ lệnh sản xuất",
-  "Giá thành đơn vị"
+  "Lệnh sản xuất hoàn tất",
+  "Sản lượng đạt theo lệnh hoàn tất",
+  "Sản lượng phế phẩm theo lệnh hoàn tất"
  ]
 }

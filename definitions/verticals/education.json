@@ -1,5 +1,6 @@
 {
  "id": "education",
+ "startRoute": "#/education",
  "name": "Giáo dục - Đào tạo",
  "description": "Trường tư, trung tâm ngoại ngữ, trung tâm kỹ năng, đào tạo doanh nghiệp.",
  "modules": [
@@ -331,11 +332,43 @@
   }
 },
  "summaryEntities": ["school.student", "school.class_enrollment", "school.class_session", "school.fee", "lms.course", "accounting.invoice"],
- "setupEntities": ["master-data.party", "school.student"],
+ "setupEntities": ["master-data.party", "school.student", "school.course_class", "school.class_enrollment"],
+ "defaultBi": {
+  "source": "school.class_enrollment",
+  "label": "Ghi danh lớp",
+  "dashboardName": "Tổng quan tuyển sinh & đào tạo",
+  "metrics": [
+   {
+    "name": "Học phí đã phát hành, chưa thu",
+    "source": "school.fee",
+    "operation": "sum",
+    "field": "amount",
+    "filters": {
+     "status": "issued"
+    }
+   },
+   {
+    "name": "Học phí đã thu",
+    "source": "school.fee",
+    "operation": "sum",
+    "field": "amount",
+    "filters": {
+     "status": "paid"
+    }
+   },
+   {
+    "name": "Ghi danh lớp đang hoạt động",
+    "source": "school.class_enrollment",
+    "operation": "count",
+    "filters": {
+     "status": "active"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Tỷ lệ chuyển đổi tuyển sinh",
-  "Tỷ lệ giữ chân học viên",
-  "Công nợ học phí",
-  "Sĩ số lớp trung bình"
+  "Học phí đã phát hành, chưa thu",
+  "Học phí đã thu",
+  "Ghi danh lớp đang hoạt động"
  ]
 }

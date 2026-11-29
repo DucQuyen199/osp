@@ -9,7 +9,7 @@ use crate::{
     kernel::{Actor, Kernel, Opts, Tenant},
 };
 use futures::{StreamExt, stream};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::{env, sync::Arc, time::Duration};
 use uuid::Uuid;
 
@@ -28,7 +28,10 @@ struct Job {
     request_payload: Value,
     provider_response: Value,
     provider_reference: Option<String>,
+    original_einvoice: Option<Uuid>,
     cancellation_reason: Option<String>,
+    correction_reason: Option<String>,
+    adjustment_type: Option<String>,
     provider_code: Option<String>,
     attempts: i64,
 }
@@ -195,6 +198,99 @@ fn configured_provider_registry() -> R<Option<EInvoiceProviderRegistry>> {
     Ok(Some(registry))
 }
 
+/// Return only adapters registered by this server and show whether each one
+/// has the tenant-specific account mapping required to receive new invoices.
+pub fn provider_catalog_for_tenant(tenant_id: &str) -> R<Value> {
+    let Some(registry) = configured_provider_registry()? else {
+        return Ok(json!({ "defaultProvider": null, "providers": [] }));
+    };
+    let providers = registry
+        .provider_codes()
+        .into_iter()
+        .filter_map(|code| {
+            let provider = registry.get(&code)?;
+            Some(json!({
+                "code": code,
+                "isDefault": registry.default_code() == Some(code.as_str()),
+                "ready": provider.is_configured_for_tenant(tenant_id),
+            }))
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "defaultProvider": registry.default_code(),
+        "providers": providers,
+    }))
+}
+
+/// Validate a tenant override, or the configured default when `code` is None.
+pub fn provider_is_ready_for_tenant(tenant_id: &str, code: Option<&str>) -> R<bool> {
+    let Some(registry) = configured_provider_registry()? else {
+        return Ok(false);
+    };
+    let Some(code) = code.or(registry.default_code()) else {
+        return Ok(false);
+    };
+    Ok(registry
+        .get(code)
+        .is_some_and(|provider| provider.is_configured_for_tenant(tenant_id)))
+}
+
+/// Validate a SePay replacement locally before persisting it in the queue.
+/// No provider request is sent by this check.
+pub fn validate_replacement_request_for_tenant(
+    tenant_id: &str,
+    request: &Value,
+    original_reference: &str,
+    reason: &str,
+) -> R<()> {
+    let Some(registry) = configured_provider_registry()? else {
+        return Err(ApiError::new(
+            503,
+            "EINVOICE_CONFIG",
+            "No e-invoice provider is configured on this server",
+        ));
+    };
+    let provider = registry.get("sepay").ok_or_else(|| {
+        ApiError::new(
+            409,
+            "EINVOICE_CONFIG",
+            "SePay must be configured to replace a SePay invoice",
+        )
+    })?;
+    provider.validate_replace(tenant_id, request, original_reference, reason)
+}
+
+/// Validate a SePay adjustment locally before its durable queue row is saved.
+pub fn validate_adjustment_request_for_tenant(
+    tenant_id: &str,
+    request: &Value,
+    original_reference: &str,
+    adjustment_type: &str,
+    reason: &str,
+) -> R<()> {
+    let Some(registry) = configured_provider_registry()? else {
+        return Err(ApiError::new(
+            503,
+            "EINVOICE_CONFIG",
+            "No e-invoice provider is configured on this server",
+        ));
+    };
+    let provider = registry.get("sepay").ok_or_else(|| {
+        ApiError::new(
+            409,
+            "EINVOICE_CONFIG",
+            "SePay must be configured to adjust a SePay invoice",
+        )
+    })?;
+    provider.validate_adjust(
+        tenant_id,
+        request,
+        original_reference,
+        adjustment_type,
+        reason,
+    )
+}
+
 async fn claim(kernel: &Kernel, tenant: &Tenant, limit: i64, lease_seconds: i64) -> R<Vec<Job>> {
     let mut conn = kernel.pool.get().await?;
     let tx = Tx::begin(&mut conn, &tenant.id, true).await?;
@@ -211,7 +307,7 @@ async fn claim(kernel: &Kernel, tenant: &Tenant, limit: i64, lease_seconds: i64)
              UPDATE einvoice__einvoice e \
              SET attempts = COALESCE(e.attempts, 0) + 1, lease_until = now() + ($3::bigint * interval '1 second'), lease_token = $4, updated_at = now() \
              FROM ready WHERE e.tenant_id = $1 AND e.id = ready.id \
-             RETURNING e.id, e.operation, e.request_payload, e.provider_response, e.provider_reference, e.cancellation_reason, e.provider, e.attempts::bigint",
+             RETURNING e.id, e.operation, e.request_payload, e.provider_response, e.provider_reference, e.cancellation_reason, e.provider, e.original_einvoice, e.correction_reason, e.adjustment_type, e.attempts::bigint",
             &[&tenant.id, &limit, &lease_seconds, &lease_token],
         )
         .await?;
@@ -230,7 +326,10 @@ async fn claim(kernel: &Kernel, tenant: &Tenant, limit: i64, lease_seconds: i64)
             provider_reference: row.get(4),
             cancellation_reason: row.get(5),
             provider_code: row.get(6),
-            attempts: row.get(7),
+            original_einvoice: row.get(7),
+            correction_reason: row.get(8),
+            adjustment_type: row.get(9),
+            attempts: row.get(10),
         })
         .collect())
 }
@@ -247,6 +346,8 @@ async fn process(
         return Ok(());
     }
     let mut sepay_create_checkpointed = false;
+    let mut sepay_replace_checkpointed = false;
+    let mut sepay_adjust_checkpointed = false;
     let result = match job.operation.as_str() {
         "issue" => {
             let mut request = job.request_payload.clone();
@@ -310,6 +411,197 @@ async fn process(
                     patch.insert("lease_token".into(), Value::Null);
                     ("issued", patch)
                 })
+            }
+        }
+        "replace" => {
+            let reason = job.correction_reason.as_deref().unwrap_or_default();
+            let mut request = job.request_payload.clone();
+            let fallback_reference = job
+                .original_einvoice
+                .map(|id| id.to_string())
+                .unwrap_or_default();
+            let original_reference = request
+                .get("original_invoice_reference_code")
+                .and_then(Value::as_str)
+                .unwrap_or(&fallback_reference)
+                .to_owned();
+            let provider_reference_code = request
+                .get("provider_reference_code")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| job.id.to_string());
+            if let Some(object) = request.as_object_mut() {
+                object.insert(
+                    "idempotency_key".into(),
+                    Value::String(provider_reference_code),
+                );
+                object.insert(
+                    "provider_reference".into(),
+                    job.provider_reference
+                        .clone()
+                        .map(Value::String)
+                        .unwrap_or(Value::Null),
+                );
+                object.insert(
+                    "provider_state".into(),
+                    if sepay_replace_checkpointed {
+                        serde_json::json!({"_osp_replace_authorized": true})
+                    } else {
+                        job.provider_response.clone()
+                    },
+                );
+            }
+            let sepay = provider.code() == "sepay";
+            let started = job
+                .provider_response
+                .get("_osp_replace_started")
+                .and_then(Value::as_bool)
+                == Some(true);
+            let outcome_unknown = job
+                .provider_response
+                .get("_osp_outcome_unknown")
+                .and_then(Value::as_bool)
+                == Some(true);
+            let should_start =
+                sepay && job.provider_reference.is_none() && !started && !outcome_unknown;
+            let validation = if should_start {
+                provider.validate_replace(&tenant.id, &request, &original_reference, reason)
+            } else {
+                Ok(())
+            };
+            if let Err(error) = validation {
+                Err(error)
+            } else {
+                if should_start {
+                    if !checkpoint_sepay_replace(kernel, tenant, job).await? {
+                        return Ok(());
+                    }
+                    sepay_replace_checkpointed = true;
+                    if let Some(object) = request.as_object_mut() {
+                        object.insert(
+                            "provider_state".into(),
+                            serde_json::json!({"_osp_replace_authorized": true}),
+                        );
+                    }
+                }
+                provider
+                    .replace(&tenant.id, &request, &original_reference, reason)
+                    .await
+                    .map(|result| {
+                        let mut patch = Map::new();
+                        patch.insert("provider".into(), Value::String(provider.code().to_owned()));
+                        patch.insert("number".into(), Value::String(result.number));
+                        put_optional(&mut patch, "serial", result.serial);
+                        put_optional(&mut patch, "lookup_code", result.lookup_code);
+                        put_optional(&mut patch, "provider_reference", result.provider_reference);
+                        patch.insert("provider_response".into(), result.response);
+                        patch.insert("provider_error".into(), Value::Null);
+                        patch.insert("lease_until".into(), Value::Null);
+                        patch.insert("lease_token".into(), Value::Null);
+                        ("issued", patch)
+                    })
+            }
+        }
+        "adjust" => {
+            let adjustment_type = job.adjustment_type.as_deref().unwrap_or_default();
+            let reason = job.correction_reason.as_deref().unwrap_or_default();
+            let mut request = job.request_payload.clone();
+            let fallback_reference = job
+                .original_einvoice
+                .map(|id| id.to_string())
+                .unwrap_or_default();
+            let original_reference = request
+                .get("original_invoice_reference_code")
+                .and_then(Value::as_str)
+                .unwrap_or(&fallback_reference)
+                .to_owned();
+            let provider_reference_code = request
+                .get("provider_reference_code")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| job.id.to_string());
+            if let Some(object) = request.as_object_mut() {
+                object.insert(
+                    "idempotency_key".into(),
+                    Value::String(provider_reference_code),
+                );
+                object.insert(
+                    "provider_reference".into(),
+                    job.provider_reference
+                        .clone()
+                        .map(Value::String)
+                        .unwrap_or(Value::Null),
+                );
+                object.insert(
+                    "provider_state".into(),
+                    if sepay_adjust_checkpointed {
+                        json!({"_osp_adjust_authorized": true})
+                    } else {
+                        job.provider_response.clone()
+                    },
+                );
+            }
+            let sepay = provider.code() == "sepay";
+            let started = job
+                .provider_response
+                .get("_osp_adjust_started")
+                .and_then(Value::as_bool)
+                == Some(true);
+            let outcome_unknown = job
+                .provider_response
+                .get("_osp_outcome_unknown")
+                .and_then(Value::as_bool)
+                == Some(true);
+            let should_start =
+                sepay && job.provider_reference.is_none() && !started && !outcome_unknown;
+            let validation = if should_start {
+                provider.validate_adjust(
+                    &tenant.id,
+                    &request,
+                    &original_reference,
+                    adjustment_type,
+                    reason,
+                )
+            } else {
+                Ok(())
+            };
+            if let Err(error) = validation {
+                Err(error)
+            } else {
+                if should_start {
+                    if !checkpoint_sepay_adjust(kernel, tenant, job).await? {
+                        return Ok(());
+                    }
+                    sepay_adjust_checkpointed = true;
+                    if let Some(object) = request.as_object_mut() {
+                        object.insert(
+                            "provider_state".into(),
+                            json!({"_osp_adjust_authorized": true}),
+                        );
+                    }
+                }
+                provider
+                    .adjust(
+                        &tenant.id,
+                        &request,
+                        &original_reference,
+                        adjustment_type,
+                        reason,
+                    )
+                    .await
+                    .map(|result| {
+                        let mut patch = Map::new();
+                        patch.insert("provider".into(), Value::String(provider.code().to_owned()));
+                        patch.insert("number".into(), Value::String(result.number));
+                        put_optional(&mut patch, "serial", result.serial);
+                        put_optional(&mut patch, "lookup_code", result.lookup_code);
+                        put_optional(&mut patch, "provider_reference", result.provider_reference);
+                        patch.insert("provider_response".into(), result.response);
+                        patch.insert("provider_error".into(), Value::Null);
+                        patch.insert("lease_until".into(), Value::Null);
+                        patch.insert("lease_token".into(), Value::Null);
+                        ("issued", patch)
+                    })
             }
         }
         "cancel" => {
@@ -396,18 +688,32 @@ async fn process(
             if provider.code() == "sepay"
                 && job.provider_reference.is_none()
                 && (sepay_create_checkpointed
+                    || sepay_replace_checkpointed
+                    || sepay_adjust_checkpointed
                     || job
                         .provider_response
                         .get("_osp_create_started")
                         .and_then(Value::as_bool)
+                        == Some(true)
+                    || job
+                        .provider_response
+                        .get("_osp_replace_started")
+                        .and_then(Value::as_bool)
+                        == Some(true)
+                    || job
+                        .provider_response
+                        .get("_osp_adjust_started")
+                        .and_then(Value::as_bool)
                         == Some(true))
                 && matches!(
                     error.code.as_str(),
-                    "EINVOICE_PROVIDER_REJECTED" | "EINVOICE_PROVIDER_TEMPORARY"
+                    "EINVOICE_PROVIDER_REJECTED"
+                        | "EINVOICE_PROVIDER_TEMPORARY"
+                        | "EINVOICE_PROVIDER_UNAVAILABLE"
                 )
             {
                 // A resolved synchronous rejection or pre-submit transient
-                // response means the provider did not accept a create request.
+                // response means the provider did not accept this create/correction request.
                 patch.insert("provider_response".into(), Value::Null);
             }
             let retry_at =
@@ -508,6 +814,30 @@ async fn finish(
             &Opts::top(),
         )
         .await?;
+    if action == "issued" && matches!(job.operation.as_str(), "replace" | "adjust") {
+        let original = job.original_einvoice.ok_or_else(|| {
+            ApiError::new(
+                500,
+                "EINVOICE_ORIGINAL_MISSING",
+                "Replacement job is missing its original e-invoice reference",
+            )
+        })?;
+        kernel
+            .act_in(
+                &tx,
+                &Actor::System,
+                tenant,
+                &entity,
+                &original.to_string(),
+                if job.operation == "replace" {
+                    "replaced"
+                } else {
+                    "adjusted"
+                },
+                &Opts::top(),
+            )
+            .await?;
+    }
     tx.commit().await
 }
 
@@ -571,6 +901,80 @@ async fn checkpoint_sepay_create(kernel: &Kernel, tenant: &Tenant, job: &Job) ->
             &entity,
             &job.id.to_string(),
             serde_json::json!({"provider_response":{"_osp_create_started":true}})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+            &Opts::top(),
+        )
+        .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+async fn checkpoint_sepay_replace(kernel: &Kernel, tenant: &Tenant, job: &Job) -> R<bool> {
+    let mut conn = kernel.pool.get().await?;
+    let tx = Tx::begin(&mut conn, &job.tenant_id, true).await?;
+    let lease = tx
+        .query_opt(
+            "SELECT lease_token FROM einvoice__einvoice WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+            &[&job.tenant_id, &job.id],
+        )
+        .await?;
+    if lease
+        .as_ref()
+        .and_then(|row| row.get::<_, Option<String>>(0))
+        .as_deref()
+        != Some(job.lease_token.as_str())
+    {
+        tx.commit().await?;
+        return Ok(false);
+    }
+    let entity = kernel.ent(tenant, "einvoice.einvoice")?;
+    kernel
+        .update_in(
+            &tx,
+            &Actor::System,
+            tenant,
+            &entity,
+            &job.id.to_string(),
+            serde_json::json!({"provider_response":{"_osp_replace_started":true}})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+            &Opts::top(),
+        )
+        .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+async fn checkpoint_sepay_adjust(kernel: &Kernel, tenant: &Tenant, job: &Job) -> R<bool> {
+    let mut conn = kernel.pool.get().await?;
+    let tx = Tx::begin(&mut conn, &job.tenant_id, true).await?;
+    let lease = tx
+        .query_opt(
+            "SELECT lease_token FROM einvoice__einvoice WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+            &[&job.tenant_id, &job.id],
+        )
+        .await?;
+    if lease
+        .as_ref()
+        .and_then(|row| row.get::<_, Option<String>>(0))
+        .as_deref()
+        != Some(job.lease_token.as_str())
+    {
+        tx.commit().await?;
+        return Ok(false);
+    }
+    let entity = kernel.ent(tenant, "einvoice.einvoice")?;
+    kernel
+        .update_in(
+            &tx,
+            &Actor::System,
+            tenant,
+            &entity,
+            &job.id.to_string(),
+            json!({"provider_response":{"_osp_adjust_started":true}})
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),

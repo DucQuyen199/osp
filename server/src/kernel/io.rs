@@ -6,6 +6,7 @@ use crate::defs::FieldDef;
 use crate::error::{ApiError, R};
 use serde_json::{Value, json};
 use sha2::Digest;
+use std::collections::HashSet;
 
 /// Chống CSV/formula injection khi mở bằng Excel: ô chuỗi bắt đầu bằng = + - @ thêm dấu nháy đơn.
 fn safe_cell(v: Option<&Value>, f: Option<&FieldDef>) -> String {
@@ -280,9 +281,30 @@ impl Kernel {
                     .iter()
                     .map(|h| h.trim().to_string())
                     .collect();
+                if header.is_empty() {
+                    return Err(ApiError::new(
+                        400,
+                        "BAD_CSV",
+                        "CSV cần có ít nhất một tên cột.",
+                    ));
+                }
+                let mut seen_headers = HashSet::new();
+                for name in &header {
+                    if name.is_empty() {
+                        return Err(ApiError::new(400, "BAD_CSV", "CSV có tên cột trống."));
+                    }
+                    if !seen_headers.insert(name.to_lowercase()) {
+                        return Err(ApiError::new(400, "BAD_CSV", "CSV có tên cột trùng lặp."));
+                    }
+                }
                 let mut out = Vec::new();
                 for (i, rec) in rdr.records().enumerate() {
                     let rec = rec.map_err(|e| ApiError::new(400, "BAD_CSV", e.to_string()))?;
+                    if rec.len() != header.len() {
+                        errors.push((i + 1, "Dòng CSV không có cùng số cột với tiêu đề.".into()));
+                        out.push(Obj::new());
+                        continue;
+                    }
                     let raw: Vec<(String, String)> = header
                         .iter()
                         .enumerate()

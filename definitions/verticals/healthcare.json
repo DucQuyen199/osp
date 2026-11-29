@@ -1,5 +1,6 @@
 {
  "id": "healthcare",
+ "startRoute": "#/clinic",
  "name": "Y tế - Phòng khám",
  "description": "Phòng khám đa khoa/chuyên khoa, nha khoa, thẩm mỹ, xét nghiệm.",
  "modules": [
@@ -358,11 +359,43 @@
   }
 },
  "summaryEntities": ["clinic.encounter", "clinic.prescription", "booking.booking", "inventory.stock_level", "accounting.invoice"],
- "setupEntities": ["master-data.party", "clinic.patient"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse", "clinic.patient"],
+ "defaultBi": {
+  "source": "clinic.encounter",
+  "label": "Lượt khám",
+  "dashboardName": "Tổng quan phòng khám",
+  "metrics": [
+   {
+    "name": "Phí khám đã hoàn tất",
+    "source": "clinic.encounter",
+    "operation": "sum",
+    "field": "fee",
+    "filters": {
+     "status": "completed"
+    }
+   },
+   {
+    "name": "Lượt khám đã hoàn tất",
+    "source": "clinic.encounter",
+    "operation": "count",
+    "filters": {
+     "status": "completed"
+    }
+   },
+   {
+    "name": "Phí khám trung bình mỗi lượt hoàn tất",
+    "source": "clinic.encounter",
+    "operation": "avg",
+    "field": "fee",
+    "filters": {
+     "status": "completed"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Lượt khám/ngày",
-  "Thời gian chờ trung bình",
-  "Doanh thu theo bác sĩ",
-  "Tỷ lệ tái khám"
+  "Phí khám đã hoàn tất",
+  "Lượt khám đã hoàn tất",
+  "Phí khám trung bình mỗi lượt hoàn tất"
  ]
 }

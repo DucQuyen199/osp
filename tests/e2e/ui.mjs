@@ -48,6 +48,14 @@ const serverEnvironment = {
   OSP_JOBS_INTERVAL_SEC: '0',
   OSP_OUTBOX_INTERVAL_SEC: '0',
   OSP_COMM_INTERVAL_SEC: '0',
+  OSP_COMM_EMAIL_ENDPOINT: '',
+  OSP_COMM_EMAIL_TOKEN: '',
+  OSP_COMM_EMAIL_FROM: '',
+  OSP_COMM_SMTP_HOST: '',
+  OSP_COMM_SMTP_PORT: '',
+  OSP_COMM_SMTP_MODE: 'implicit_tls',
+  OSP_COMM_SMTP_USERNAME: '',
+  OSP_COMM_SMTP_PASSWORD: '',
   OSP_EINVOICE_INTERVAL_SEC: '0',
 };
 // Tests always own their temporary database, even if a developer has configured
@@ -104,18 +112,21 @@ while (Date.now() < readyUntil) {
 }
 if (Date.now() >= readyUntil) throw new Error('Rust server did not become healthy within 120 seconds');
 const browser = await puppeteer.launch({ executablePath: chrome, headless: 'new', args: ['--no-sandbox'] });
-const page = await browser.newPage();
+let page = await browser.newPage();
 await page.setViewport({ width: 1440, height: 900 });
 
 const problems = [];
 let expectedRouteFailure = false;
-page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-page.on('console', (m) => {
-  if (m.type() !== 'error' || /status of 4/.test(m.text())) return;
-  if (expectedRouteFailure && (/Failed to load resource/.test(m.text()) || /Failed to fetch dynamically imported module/.test(m.text()) || /Route failed to render/.test(m.text()))) return;
-  problems.push(`console.error: ${m.text()}`);
-});
-page.on('response', (r) => { if (r.status() >= 400 && r.status() !== 422 && !r.url().includes('/auth/login')) problems.push(`http ${r.status()} ${r.url()}`); });
+function watchPage(target) {
+  target.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  target.on('console', (m) => {
+    if (m.type() !== 'error' || /status of 4/.test(m.text())) return;
+    if (expectedRouteFailure && (/Failed to load resource/.test(m.text()) || /Failed to fetch dynamically imported module/.test(m.text()) || /Route failed to render/.test(m.text()))) return;
+    problems.push(`console.error: ${m.text()}`);
+  });
+  target.on('response', (r) => { if (r.status() >= 400 && r.status() !== 422 && !r.url().includes('/auth/login')) problems.push(`http ${r.status()} ${r.url()}`); });
+}
+watchPage(page);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const shot = (n) => (SHOTS ? page.screenshot({ path: join(SHOTS, `${n}.png`) }) : null);
@@ -142,8 +153,16 @@ await step('đăng nhập + tạo doanh nghiệp: accessibility', async () => {
   await page.goto(`${BASE}/#/login`, { waitUntil: 'networkidle0' });
   await page.waitForSelector('.landing');
   await axe('đăng nhập');
-  await clickText('Tạo doanh nghiệp', 'button.tab');
+  must(await clickText('Tạo doanh nghiệp', 'a.tab'), 'signup tab is missing while signup is enabled');
   await sleep(200);
+  must(await page.$eval('#main .alert[role="status"]', (alert) => alert.textContent.includes('SMTP')), 'signup must explain the email delivery requirement');
+  must(await page.$eval('#main button[type="submit"]', (button) => button.disabled), 'signup must be disabled until email delivery is configured');
+  const before = await (await fetch(`${BASE}/api/health`)).json();
+  const rejectedSignup = await fetch(`${BASE}/api/tenants`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Unconfigured signup', vertical: 'retail', admin: { name: 'Admin', email: 'admin@example.com', password: 'A-very-long-test-password-2026' } }) });
+  const rejectionBody = await rejectedSignup.text();
+  const after = await (await fetch(`${BASE}/api/health`)).json();
+  must(rejectedSignup.status === 503 && rejectionBody.includes('EMAIL_TRANSPORT_NOT_CONFIGURED'), 'API must reject signup without a verification email transport');
+  must(before.tenants === after.tenants, 'signup without email delivery must not create an unusable tenant');
   await axe('tạo doanh nghiệp');
 });
 
@@ -466,6 +485,13 @@ const verticalScreens = [
   ['retail', '#/pos', 'Retail', 'pos.pos_order', 'master-data.party'], ['saas-technology', '#/subscriptions', 'SaaS', 'subscription.subscription', 'subscription.plan'],
   ['utilities-isp', '#/utilities', 'Utilities', 'utilities.meter', 'master-data.party'], ['wholesale', '#/wholesale', 'Wholesale', 'crm.deal', 'master-data.party'],
 ];
+// Reset the renderer after the shared workbench sweep so all 22 industry routes
+// run in a fresh tab instead of inheriting its accumulated UI state and memory.
+await page.close();
+page = await browser.newPage();
+await page.setViewport({ width: 1440, height: 900 });
+watchPage(page);
+await page.goto(`${BASE}/#/login`, { waitUntil: 'domcontentloaded' });
 const requestedVerticals = new Set((process.env.E2E_VERTICALS || '').split(',').map((name) => name.trim()).filter(Boolean));
 for (const [vertical, hash, label, summaryEntity, setupEntity] of verticalScreens.filter(([name]) => !requestedVerticals.size || requestedVerticals.has(name))) {
   await step(`${label} vertical: route and accessibility`, async () => {
@@ -577,12 +603,59 @@ for (const [vertical, hash, label, summaryEntity, setupEntity] of verticalScreen
     must(visible, `${label} dashboard is missing ${summaryEntity}`);
   });
   await step(`${label} exposes vertical onboarding entities`, async () => {
-    const setupEntities = await page.evaluate(async () => {
+    const { setupEntities, counts, summaryEntities, industryDashboardId, startRoute, dashboardStatus, dashboard, kpiIds, reportIds } = await page.evaluate(async () => {
       const session = JSON.parse(sessionStorage.getItem('osp.session') || localStorage.getItem('osp.session') || '{}');
-      const response = await fetch(`/api/t/${encodeURIComponent(session.tenantId)}/meta`, { headers: { authorization: `Bearer ${session.token}` } });
-      return (await response.json()).setupEntities || [];
+      const headers = { authorization: `Bearer ${session.token}` };
+      const [metaResponse, summaryResponse] = await Promise.all([
+        fetch(`/api/t/${encodeURIComponent(session.tenantId)}/meta`, { headers }),
+        fetch(`/api/t/${encodeURIComponent(session.tenantId)}/summary`, { headers }),
+      ]);
+      const [meta, summary] = await Promise.all([metaResponse.json(), summaryResponse.json()]);
+      const [dashboardResponse, kpiResponse, reportResponse] = await Promise.all([
+        fetch(`/api/t/${encodeURIComponent(session.tenantId)}/data/bi/dashboard/${encodeURIComponent(meta.industryDashboardId || '')}`, { headers }),
+        fetch(`/api/t/${encodeURIComponent(session.tenantId)}/data/bi/kpi?limit=1000`, { headers }),
+        fetch(`/api/t/${encodeURIComponent(session.tenantId)}/data/bi/report?limit=1000`, { headers }),
+      ]);
+      const [dashboard, kpis, reports] = await Promise.all([
+        dashboardResponse.json(), kpiResponse.json(), reportResponse.json(),
+      ]);
+      return {
+        setupEntities: meta.setupEntities || [],
+        summaryEntities: meta.summaryEntities || [],
+        industryDashboardId: meta.industryDashboardId,
+        startRoute: meta.startRoute,
+        counts: summary || {},
+        dashboardStatus: dashboardResponse.status,
+        dashboard,
+        kpiIds: (kpis.items || []).map((item) => item.id),
+        reportIds: (reports.items || []).map((item) => item.id),
+      };
     });
     must(setupEntities.includes(setupEntity), `${label} onboarding is missing ${setupEntity}`);
+    must(startRoute === hash, `${label} metadata start route does not match its industry workbench`);
+    await page.goto(`${BASE}/#/`, { waitUntil: 'networkidle0' });
+    const checklistLinks = await page.$$eval('.industry-setup-list a', (links) => links.map((link) => link.getAttribute('href')));
+    for (const entity of setupEntities) {
+      const [module, name] = entity.split('.');
+      const setupLink = `#/e/${module}/${name}`;
+      must(checklistLinks.includes(setupLink) || Number(counts[entity] || 0) > 0, `${label} setup checklist is missing ${entity}`);
+    }
+    must(summaryEntities.includes(summaryEntity), `${label} onboarding does not declare its first workflow entity`);
+    const [operationModule, operationName] = summaryEntity.split('.');
+    must(checklistLinks.includes(`#/e/${operationModule}/${operationName}`) || Number(counts[summaryEntity] || 0) > 0, `${label} setup checklist is missing the first workflow ${summaryEntity}`);
+    must(typeof industryDashboardId === 'string' && industryDashboardId.length > 0, `${label} tenant has no industry dashboard`);
+    must(dashboardStatus === 200 && Array.isArray(dashboard.widgets) && dashboard.widgets.length > 0, `${label} seeded industry dashboard is missing or has no widgets`);
+    must(dashboard.widgets.every((widget) => widget.type === 'kpi' ? kpiIds.includes(widget.kpi) : reportIds.includes(widget.report)), `${label} dashboard contains a missing KPI or report`);
+    const dashboardHref = `#/reports/bi/dashboard/${encodeURIComponent(industryDashboardId)}`;
+    const homeDashboardHref = await page.$eval('.page-head a[href^="#/reports/bi/dashboard/"]', (link) => link.getAttribute('href'));
+    must(homeDashboardHref === dashboardHref, `${label} home page does not link to its own industry dashboard`);
+    if (vertical === 'agriculture') {
+      await page.goto(`${BASE}/${dashboardHref}`, { waitUntil: 'networkidle0' });
+      await page.waitForSelector('#main .bi-widget-grid');
+      must(!(await page.$('.route-error')), `${label} industry dashboard failed to render`);
+      must(!(await page.$('.not-found-page')), `${label} industry dashboard resolved to not found`);
+      await axe(`${label} industry dashboard`);
+    }
   });
   if (process.env.E2E_ALL_NAV === '1') {
     await page.evaluate(() => localStorage.setItem('osp.uiLocale', 'en-US'));

@@ -15,7 +15,10 @@ use crate::{
 };
 use calculation::calculate_from_attendance;
 use chrono::{Datelike, NaiveDate};
-pub(super) use contributions::{calculate_contributions, load_contribution_policy};
+pub(super) use contributions::{
+    ContributionCalculation, ContributionPolicy, calculate_contributions, load_contribution_policy,
+    validate_contribution_components,
+};
 pub(super) use overtime::calculate_overtime_pay;
 use rust_decimal::Decimal;
 use serde_json::{Map, Value, json};

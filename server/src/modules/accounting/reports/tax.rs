@@ -104,7 +104,8 @@ SELECT p.id::text, abs(COALESCE(p.base_amount, p.amount))::text, abs(COALESCE(p.
            'line_total', abs(p.amount),
            'tax_amount', abs(p.tax_amount),
            'tax_rate', p.tax_rate,
-           'tax_name', COALESCE(NULLIF(p.tax_name, ''), 'Ticket VAT')
+           'tax_name', COALESCE(NULLIF(p.tax_name, ''), 'Ticket VAT'),
+           'vat_return_category', p.vat_return_category
          )) END,
        COALESCE(j.posting_date, (j.created_at AT TIME ZONE 'UTC')::date),
        CASE WHEN p.source IN ('ticket', 'pos_order') THEN 1 ELSE -1 END::int,
@@ -123,7 +124,24 @@ LEFT JOIN pos__pos_order pos_order ON pos_order.tenant_id = p.tenant_id AND (
     (p.source = 'pos_order' AND pos_order.id::text = p.source_id)
     OR (p.source = 'pos_order_refund' AND (pos_order.id::text = p.source_id OR pos_order.id = pos_return.pos_order)))
 WHERE p.tenant_id = $1 AND p.source IN ('ticket', 'event_ticket_refund', 'pos_order', 'pos_order_refund')
-  AND abs(COALESCE(p.tax_amount, 0)) > 0.005
+  AND (
+    abs(COALESCE(p.tax_amount, 0)) > 0.005
+    OR (p.source IN ('ticket', 'event_ticket_refund')
+      AND p.tax_rate IS NOT NULL
+      AND NULLIF(BTRIM(p.tax_name), '') IS NOT NULL
+      AND LOWER(BTRIM(p.tax_name)) NOT IN ('no tax', 'không thuế'))
+    OR (p.source IN ('ticket', 'event_ticket_refund') AND p.vat_return_category IS NOT NULL)
+    OR EXISTS (
+      SELECT 1
+      FROM jsonb_array_elements(CASE
+        WHEN jsonb_typeof(COALESCE(pos_return.lines, pos_order.lines, '[]'::jsonb)) = 'array'
+          THEN COALESCE(pos_return.lines, pos_order.lines, '[]'::jsonb)
+        ELSE '[]'::jsonb
+      END) AS item(line)
+      WHERE NULLIF(item.line->>'tax', '') IS NOT NULL
+         OR NULLIF(item.line->>'tax_name', '') IS NOT NULL
+    )
+  )
   AND ($2::date IS NULL OR COALESCE(j.posting_date, (j.created_at AT TIME ZONE 'UTC')::date) >= $2::date)
   AND ($3::date IS NULL OR COALESCE(j.posting_date, (j.created_at AT TIME ZONE 'UTC')::date) <= $3::date)
 UNION ALL
@@ -137,7 +155,19 @@ JOIN accounting__journal_entry j ON j.tenant_id = p.tenant_id AND j.source = 'pa
 LEFT JOIN master_data__party party ON party.tenant_id = p.tenant_id AND party.id = p.party
 LEFT JOIN master_data__currency currency ON currency.tenant_id = p.tenant_id AND currency.id = p.currency
 WHERE p.tenant_id = $1 AND p.source = 'table_order'
-  AND abs(COALESCE(p.tax_amount, 0)) > 0.005
+  AND (
+    abs(COALESCE(p.tax_amount, 0)) > 0.005
+    OR EXISTS (
+      SELECT 1
+      FROM jsonb_array_elements(CASE
+        WHEN jsonb_typeof(COALESCE(order_record.lines, '[]'::jsonb)) = 'array'
+          THEN COALESCE(order_record.lines, '[]'::jsonb)
+        ELSE '[]'::jsonb
+      END) AS item(line)
+      WHERE NULLIF(item.line->>'tax', '') IS NOT NULL
+         OR NULLIF(item.line->>'tax_name', '') IS NOT NULL
+    )
+  )
   AND ($2::date IS NULL OR COALESCE(j.posting_date, (j.created_at AT TIME ZONE 'UTC')::date) >= $2::date)
   AND ($3::date IS NULL OR COALESCE(j.posting_date, (j.created_at AT TIME ZONE 'UTC')::date) <= $3::date)
 ORDER BY 5, 1"#;
@@ -178,6 +208,27 @@ fn insert_decimal(object: &mut Value, field: &str, value: Decimal) -> R<()> {
     Ok(())
 }
 
+fn add_vat_amount(totals: &mut BTreeMap<String, Decimal>, field: &str, value: Decimal) -> R<()> {
+    add_amount(totals.entry(field.to_owned()).or_default(), value)
+}
+
+fn vat_amount(totals: &BTreeMap<String, Decimal>, field: &str) -> Decimal {
+    totals.get(field).copied().unwrap_or(Decimal::ZERO)
+}
+
+fn sum_vat_amounts(totals: &BTreeMap<String, Decimal>, fields: &[&str]) -> R<Decimal> {
+    fields.iter().try_fold(Decimal::ZERO, |sum, field| {
+        sum.checked_add(vat_amount(totals, field))
+            .ok_or_else(report_amount_error)
+    })
+}
+
+fn signed_amount(value: Decimal, sign: i32) -> R<Decimal> {
+    value
+        .checked_mul(Decimal::from(sign))
+        .ok_or_else(report_amount_error)
+}
+
 impl Kernel {
     /// Summarize posted output and recoverable input tax by journal posting date.
     pub async fn accounting_tax_register(
@@ -211,8 +262,21 @@ impl Kernel {
                 ],
             )
             .await?;
+        let tax_category_rows = tx
+            .query(
+                "SELECT id::text, vat_return_category FROM master_data__tax WHERE tenant_id = $1 AND vat_return_category IS NOT NULL",
+                &[&tenant.id],
+            )
+            .await?;
+        let tax_categories = tax_category_rows
+            .into_iter()
+            .map(|row| (row.get::<_, String>(0), row.get::<_, String>(1)))
+            .collect::<BTreeMap<_, _>>();
 
         let mut buckets = BTreeMap::<String, TaxBucket>::new();
+        let mut vat_amounts = BTreeMap::<String, Decimal>::new();
+        let mut unclassified_line_count = 0_u64;
+        let mut category_tax_mismatch_count = 0_u64;
         let mut invoice_count = 0_u64;
         let mut credit_note_count = 0_u64;
         let mut invoice_base = Decimal::ZERO;
@@ -232,7 +296,7 @@ impl Kernel {
             let document_tax = row_amount(&row, 2)?;
             let mut lines: Value = row.get(3);
             let posting_date: NaiveDate = row.get(4);
-            let _sign: i32 = row.get(5);
+            let sign: i32 = row.get(5);
             let kind: String = row.get(6);
             let counterparty: String = row.get(7);
             let tax_code: String = row.get(8);
@@ -293,13 +357,120 @@ impl Kernel {
                             .checked_mul(exchange_rate)
                             .ok_or_else(report_amount_error)?,
                     );
+                    let category = line
+                        .get("vat_return_category")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            line.get("tax")
+                                .and_then(Value::as_str)
+                                .and_then(|tax_id| tax_categories.get(tax_id).cloned())
+                        });
                     if let Some(line) = line.as_object_mut() {
                         line.insert("base_net_amount".into(), decimal_json(base)?);
                         line.insert("base_tax_amount".into(), decimal_json(tax)?);
+                        if let Some(category) = category.as_ref() {
+                            line.insert(
+                                "vat_return_category".into(),
+                                Value::String(category.clone()),
+                            );
+                        }
                     }
                     add_amount(&mut line_base_total, base)?;
                     add_amount(&mut line_tax_total, tax)?;
                     let rate = line.get("tax_rate").and_then(crate::money::decimal);
+                    let signed_base = signed_amount(base, sign)?;
+                    let signed_tax = signed_amount(tax, sign)?;
+                    match kind.as_str() {
+                        "bill" | "debit_note" => {
+                            add_vat_amount(&mut vat_amounts, "line23", signed_base)?;
+                            add_vat_amount(&mut vat_amounts, "line24", signed_tax)?;
+                        }
+                        "invoice" | "credit_note" => match category.as_deref() {
+                            Some("taxable") => match rate {
+                                Some(rate) if rate == Decimal::ZERO => {
+                                    add_vat_amount(&mut vat_amounts, "line29", signed_base)?;
+                                }
+                                Some(rate) if rate == Decimal::from(5) => {
+                                    add_vat_amount(&mut vat_amounts, "line30", signed_base)?;
+                                    add_vat_amount(&mut vat_amounts, "line31", signed_tax)?;
+                                }
+                                Some(rate) if rate == Decimal::from(8) => {
+                                    add_vat_amount(&mut vat_amounts, "line32", signed_base)?;
+                                    add_vat_amount(&mut vat_amounts, "line33", signed_tax)?;
+                                    add_vat_amount(&mut vat_amounts, "reduced8Base", signed_base)?;
+                                    add_vat_amount(&mut vat_amounts, "reduced8Tax", signed_tax)?;
+                                }
+                                Some(rate) if rate == Decimal::from(10) => {
+                                    add_vat_amount(&mut vat_amounts, "line32", signed_base)?;
+                                    add_vat_amount(&mut vat_amounts, "line33", signed_tax)?;
+                                }
+                                _ => {
+                                    add_vat_amount(
+                                        &mut vat_amounts,
+                                        "unclassifiedBase",
+                                        signed_base,
+                                    )?;
+                                    add_vat_amount(
+                                        &mut vat_amounts,
+                                        "unclassifiedTax",
+                                        signed_tax,
+                                    )?;
+                                    unclassified_line_count += 1;
+                                }
+                            },
+                            Some("exempt") => {
+                                add_vat_amount(&mut vat_amounts, "line26", signed_base)?;
+                                if tax.abs() > Decimal::new(5, 3) {
+                                    add_vat_amount(
+                                        &mut vat_amounts,
+                                        "unclassifiedTax",
+                                        signed_tax,
+                                    )?;
+                                    category_tax_mismatch_count += 1;
+                                }
+                            }
+                            Some("not_declared") => {
+                                add_vat_amount(&mut vat_amounts, "line32a", signed_base)?;
+                                if tax.abs() > Decimal::new(5, 3) {
+                                    add_vat_amount(
+                                        &mut vat_amounts,
+                                        "unclassifiedTax",
+                                        signed_tax,
+                                    )?;
+                                    category_tax_mismatch_count += 1;
+                                }
+                            }
+                            Some("excluded_from_base") => {
+                                add_vat_amount(&mut vat_amounts, "line32b", signed_base)?;
+                                if tax.abs() > Decimal::new(5, 3) {
+                                    add_vat_amount(
+                                        &mut vat_amounts,
+                                        "unclassifiedTax",
+                                        signed_tax,
+                                    )?;
+                                    category_tax_mismatch_count += 1;
+                                }
+                            }
+                            Some("outside_scope") => {
+                                add_vat_amount(&mut vat_amounts, "line34a", signed_base)?;
+                                if tax.abs() > Decimal::new(5, 3) {
+                                    add_vat_amount(
+                                        &mut vat_amounts,
+                                        "unclassifiedTax",
+                                        signed_tax,
+                                    )?;
+                                    category_tax_mismatch_count += 1;
+                                }
+                            }
+                            _ => {
+                                add_vat_amount(&mut vat_amounts, "unclassifiedBase", signed_base)?;
+                                add_vat_amount(&mut vat_amounts, "unclassifiedTax", signed_tax)?;
+                                unclassified_line_count += 1;
+                            }
+                        },
+                        _ => {}
+                    }
                     let name = line
                         .get("tax_name")
                         .and_then(Value::as_str)
@@ -345,6 +516,20 @@ impl Kernel {
             if !crate::money::within_tolerance(residual_base, Decimal::ZERO, tolerance)
                 || !crate::money::within_tolerance(residual_tax, Decimal::ZERO, tolerance)
             {
+                let signed_residual_base = signed_amount(residual_base, sign)?;
+                let signed_residual_tax = signed_amount(residual_tax, sign)?;
+                match kind.as_str() {
+                    "bill" | "debit_note" => {
+                        add_vat_amount(&mut vat_amounts, "line23", signed_residual_base)?;
+                        add_vat_amount(&mut vat_amounts, "line24", signed_residual_tax)?;
+                    }
+                    "invoice" | "credit_note" => {
+                        add_vat_amount(&mut vat_amounts, "unclassifiedBase", signed_residual_base)?;
+                        add_vat_amount(&mut vat_amounts, "unclassifiedTax", signed_residual_tax)?;
+                        unclassified_line_count += 1;
+                    }
+                    _ => {}
+                }
                 let key = "unallocated|unallocated tax".to_string();
                 let bucket = buckets.entry(key).or_default();
                 bucket.rate = None;
@@ -430,6 +615,89 @@ impl Kernel {
         ] {
             insert_decimal(&mut report, field, value)?;
         }
+        let line27 = sum_vat_amounts(&vat_amounts, &["line29", "line30", "line32", "line32a"])?
+            .checked_sub(vat_amount(&vat_amounts, "line32b"))
+            .ok_or_else(report_amount_error)?;
+        let line28 = sum_vat_amounts(&vat_amounts, &["line31", "line33"])?;
+        let line34 = sum_vat_amounts(
+            &vat_amounts,
+            &["line26", "line34a", "line29", "line30", "line32", "line32a"],
+        )?
+        .checked_sub(vat_amount(&vat_amounts, "line32b"))
+        .ok_or_else(report_amount_error)?;
+        let mut readiness_reasons = vec![
+            "Xác nhận thuế đầu vào đủ điều kiện khấu trừ tại chỉ tiêu [25].".to_string(),
+            "Bổ sung số thuế còn được khấu trừ từ kỳ trước và các điều chỉnh tại [22], [37], [38], [39a].".to_string(),
+            "Hoàn thiện thông tin người nộp thuế và rà soát hồ sơ hỗ trợ trước khi nộp.".to_string(),
+        ];
+        if unclassified_line_count > 0 {
+            readiness_reasons.insert(
+                0,
+                "Phân loại mã thuế còn thiếu cho một số dòng bán ra; các dòng này chưa được cộng vào chỉ tiêu tờ khai.".into(),
+            );
+        }
+        if category_tax_mismatch_count > 0 {
+            readiness_reasons.insert(
+                0,
+                "Có dòng được phân loại không chịu/không kê khai/ngoài phạm vi nhưng vẫn có tiền thuế.".into(),
+            );
+        }
+        if vat_amount(&vat_amounts, "reduced8Base") != Decimal::ZERO {
+            readiness_reasons.push(
+                "Đối chiếu riêng doanh thu áp dụng thuế suất 8% và hồ sơ giảm thuế theo kỳ trước khi nộp.".into(),
+            );
+        }
+        let mut vat_return_preview = json!({
+            "form": "01/GTGT",
+            "regulation": "89/2026/TT-BTC",
+            "line22": null,
+            "line25": null,
+            "line36": null,
+            "line37": null,
+            "line38": null,
+            "line39a": null,
+            "line40a": null,
+            "line40b": null,
+            "line40": null,
+            "line41": null,
+            "line42": null,
+            "line43": null,
+            "unclassifiedLineCount": unclassified_line_count,
+            "categoryTaxMismatchCount": category_tax_mismatch_count,
+            "readyForReview": unclassified_line_count == 0 && category_tax_mismatch_count == 0,
+            "readyToFile": false,
+            "readinessReasons": readiness_reasons,
+        });
+        for (field, value) in [
+            ("line23", vat_amount(&vat_amounts, "line23")),
+            ("line24", vat_amount(&vat_amounts, "line24")),
+            ("line26", vat_amount(&vat_amounts, "line26")),
+            ("line27", line27),
+            ("line28", line28),
+            ("line29", vat_amount(&vat_amounts, "line29")),
+            ("line30", vat_amount(&vat_amounts, "line30")),
+            ("line31", vat_amount(&vat_amounts, "line31")),
+            ("line32", vat_amount(&vat_amounts, "line32")),
+            ("line32a", vat_amount(&vat_amounts, "line32a")),
+            ("line32b", vat_amount(&vat_amounts, "line32b")),
+            ("line33", vat_amount(&vat_amounts, "line33")),
+            ("line34a", vat_amount(&vat_amounts, "line34a")),
+            ("line34", line34),
+            ("line35", line28),
+            ("reduced8Base", vat_amount(&vat_amounts, "reduced8Base")),
+            ("reduced8Tax", vat_amount(&vat_amounts, "reduced8Tax")),
+            (
+                "unclassifiedBase",
+                vat_amount(&vat_amounts, "unclassifiedBase"),
+            ),
+            (
+                "unclassifiedTax",
+                vat_amount(&vat_amounts, "unclassifiedTax"),
+            ),
+        ] {
+            insert_decimal(&mut vat_return_preview, field, value)?;
+        }
+        report["vatReturnPreview"] = vat_return_preview;
         Ok(report)
     }
 }

@@ -41,8 +41,81 @@ pub trait EInvoiceProvider: Send + Sync {
         Ok(())
     }
 
+    /// Validate a replacement before an irreversible provider request is
+    /// checkpointed. Providers without a native replacement API reject it.
+    fn validate_replace(
+        &self,
+        _tenant_id: &str,
+        _request: &Value,
+        _original_reference: &str,
+        _reason: &str,
+    ) -> R<()> {
+        Err(crate::error::ApiError::new(
+            422,
+            "EINVOICE_PROVIDER_REJECTED",
+            "This e-invoice provider does not support replacement requests",
+        ))
+    }
+
+    fn validate_adjust(
+        &self,
+        _tenant_id: &str,
+        _request: &Value,
+        _original_reference: &str,
+        _adjustment_type: &str,
+        _reason: &str,
+    ) -> R<()> {
+        Err(crate::error::ApiError::new(
+            422,
+            "EINVOICE_PROVIDER_REJECTED",
+            "This e-invoice provider does not support adjustment requests",
+        ))
+    }
+
+    /// Whether the provider has the tenant-specific account configuration
+    /// needed to accept new work. Implementations with global credentials can
+    /// keep the default; tenant-mapped adapters must override this check.
+    fn is_configured_for_tenant(&self, _tenant_id: &str) -> bool {
+        true
+    }
+
     fn issue<'a>(&'a self, tenant_id: &'a str, request: &'a Value)
     -> BoxFuture<'a, R<IssueResult>>;
+
+    /// Submit or poll a replacement operation. This is deliberately separate
+    /// from issue() so a correction can never be sent to a create endpoint.
+    fn replace<'a>(
+        &'a self,
+        _tenant_id: &'a str,
+        _request: &'a Value,
+        _original_reference: &'a str,
+        _reason: &'a str,
+    ) -> BoxFuture<'a, R<IssueResult>> {
+        Box::pin(async {
+            Err(crate::error::ApiError::new(
+                422,
+                "EINVOICE_PROVIDER_REJECTED",
+                "This e-invoice provider does not support replacement requests",
+            ))
+        })
+    }
+
+    fn adjust<'a>(
+        &'a self,
+        _tenant_id: &'a str,
+        _request: &'a Value,
+        _original_reference: &'a str,
+        _adjustment_type: &'a str,
+        _reason: &'a str,
+    ) -> BoxFuture<'a, R<IssueResult>> {
+        Box::pin(async {
+            Err(crate::error::ApiError::new(
+                422,
+                "EINVOICE_PROVIDER_REJECTED",
+                "This e-invoice provider does not support adjustment requests",
+            ))
+        })
+    }
 
     fn cancel<'a>(
         &'a self,
@@ -106,6 +179,10 @@ impl EInvoiceProviderRegistry {
 
     pub fn default_code(&self) -> Option<&str> {
         self.default_code.as_deref()
+    }
+
+    pub fn provider_codes(&self) -> Vec<String> {
+        self.providers.keys().cloned().collect()
     }
 
     pub fn get(&self, code: &str) -> Option<&dyn EInvoiceProvider> {

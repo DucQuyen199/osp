@@ -1,5 +1,6 @@
 {
  "id": "logistics",
+ "startRoute": "#/reports/logistics/delivery-board",
  "name": "Vận tải - Logistics",
  "description": "Công ty vận tải, giao nhận, kho vận, chuyển phát.",
  "modules": [
@@ -387,11 +388,41 @@
   }
 },
  "summaryEntities": ["logistics.shipment", "logistics.route", "inventory.stock_move", "sales.sales_order", "accounting.invoice"],
- "setupEntities": ["master-data.party", "logistics.vehicle"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse", "logistics.vehicle"],
+ "defaultBi": {
+  "source": "logistics.shipment",
+  "label": "Vận đơn",
+  "dashboardName": "Tổng quan giao vận",
+  "metrics": [
+   {
+    "name": "Vận đơn đã giao",
+    "source": "logistics.shipment",
+    "operation": "count",
+    "filters": {
+     "status": "delivered"
+    }
+   },
+   {
+    "name": "Vận đơn giao thất bại",
+    "source": "logistics.shipment",
+    "operation": "count",
+    "filters": {
+     "status": "failed"
+    }
+   },
+   {
+    "name": "Vận đơn đang điều phối",
+    "source": "logistics.shipment",
+    "operation": "count",
+    "filters": {
+     "status": "dispatched"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Tỷ lệ giao đúng hẹn",
-  "Chi phí/km",
-  "Hiệu suất sử dụng xe",
-  "Số vận đơn/ngày"
+  "Vận đơn đã giao",
+  "Vận đơn giao thất bại",
+  "Vận đơn đang điều phối"
  ]
 }

@@ -1,5 +1,6 @@
 {
  "id": "pharmacy",
+ "startRoute": "#/pharmacy",
  "name": "Nhà thuốc",
  "description": "Nhà thuốc, chuỗi nhà thuốc, thiết bị y tế.",
  "modules": [
@@ -394,11 +395,41 @@
   }
 },
  "summaryEntities": ["pharmacy.prescription", "pos.pos_order", "inventory.stock_level", "purchasing.purchase_order", "accounting.invoice"],
- "setupEntities": ["master-data.party", "master-data.product"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse"],
+ "defaultBi": {
+  "source": "pharmacy.prescription",
+  "label": "Đơn thuốc",
+  "dashboardName": "Tổng quan nhà thuốc",
+  "metrics": [
+   {
+    "name": "Đơn thuốc đã cấp phát",
+    "source": "pharmacy.prescription",
+    "operation": "count",
+    "filters": {
+     "status": "dispensed"
+    }
+   },
+   {
+    "name": "Đơn thuốc cấp phát một phần",
+    "source": "pharmacy.prescription",
+    "operation": "count",
+    "filters": {
+     "status": "partially_dispensed"
+    }
+   },
+   {
+    "name": "Đơn thuốc chờ cấp phát",
+    "source": "pharmacy.prescription",
+    "operation": "count",
+    "filters": {
+     "status": "verified"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Hàng cận date",
-  "Doanh thu theo nhóm thuốc",
-  "Biên lợi nhuận",
-  "Tồn kho an toàn"
+  "Đơn thuốc đã cấp phát",
+  "Đơn thuốc cấp phát một phần",
+  "Đơn thuốc chờ cấp phát"
  ]
 }

@@ -37,6 +37,7 @@ const FailuresSettingsPage = lazy(() => import('../features/settings/FailuresSet
 const OutboxSettingsPage = lazy(() => import('../features/settings/OutboxSettingsPage.tsx'));
 const FieldsSettingsPage = lazy(() => import('../features/settings/FieldsSettingsPage.tsx'));
 const DataSettingsPage = lazy(() => import('../features/settings/DataSettingsPage.tsx'));
+const EInvoiceSettingsPage = lazy(() => import('../features/settings/EInvoiceSettingsPage.tsx'));
 const MfaSettingsPage = lazy(() => import('../features/settings/MfaSettingsPage.tsx'));
 const PosTerminalPage = lazy(() => import('../features/retail/PosTerminalPage.tsx'));
 const ManufacturingWipPage = lazy(() => import('../features/manufacturing/ManufacturingWipPage.tsx'));
@@ -174,6 +175,7 @@ const SETTINGS_ROUTES: Readonly<Record<string, ComponentType<any>>> = Object.fre
   outbox: OutboxSettingsPage,
   fields: FieldsSettingsPage,
   data: DataSettingsPage,
+  einvoice: EInvoiceSettingsPage,
 });
 
 function RouteLoading() {

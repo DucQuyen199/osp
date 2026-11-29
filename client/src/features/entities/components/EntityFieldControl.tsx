@@ -1,6 +1,7 @@
 import { listHref } from '../../../lib/routes.ts';
 import { entityLabel, fieldLabelOf, recordLabel } from '../../../lib/state.ts';
 import { statusLabel, uiText } from '../../../lib/i18n.ts';
+import { taxOptionLabel } from '../../../lib/tax.ts';
 import type { EntityField, RecordRow } from '../../../types/erp.ts';
 import { AccountingJournalLines, FieldLines, InventoryLines } from './EntityLineEditors.tsx';
 
@@ -52,7 +53,7 @@ export default function EntityFieldControl({
     return <>
       <select {...common} className="select" value={values[field.name] ?? ''} onChange={(event) => onChange(field.name, event.target.value || undefined)}>
         <option value="">{field.required ? uiText('— Chọn —') : uiText('— Không chọn —')}</option>
-        {[...(references[refName]?.values() || [])].map((item) => <option key={item.id} value={item.id}>{recordLabel(refName, item)}</option>)}
+        {[...(references[refName]?.values() || [])].map((item) => <option key={item.id} value={item.id}>{refName === 'master-data.tax' ? taxOptionLabel(item) : recordLabel(refName, item)}</option>)}
       </select>
       <div className="hint"><a href={listHref(refName)}>{uiText('Quản lý')} {uiText(entityLabel(refName).toLowerCase())}</a></div>
     </>;

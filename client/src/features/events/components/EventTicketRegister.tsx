@@ -22,6 +22,7 @@ interface EventTicketRegisterProps {
   statusLabel: (status: string) => string;
   price: (value: DecimalLike) => string;
   t: TranslateFn;
+  onPrint: (ticket: TicketRow) => void;
   onPublish: () => void;
   onClose: () => void;
   onMethodChange: (ticket: TicketRow, value: string) => void;
@@ -51,6 +52,7 @@ export default function EventTicketRegister({
   statusLabel,
   price,
   t,
+  onPrint,
   onPublish,
   onClose,
   onMethodChange,
@@ -81,6 +83,7 @@ export default function EventTicketRegister({
       statusLabel={statusLabel}
       price={price}
       t={t}
+      onPrint={onPrint}
       onMethodChange={onMethodChange}
       onRefundReasonChange={onRefundReasonChange}
       onAction={onTicketAction}

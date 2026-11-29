@@ -1,5 +1,6 @@
 {
  "id": "retail",
+ "startRoute": "#/pos",
  "name": "Bán lẻ",
  "description": "Cửa hàng, chuỗi bán lẻ, siêu thị mini, thời trang, điện máy.",
  "modules": [
@@ -438,11 +439,43 @@
   }
 },
  "summaryEntities": ["pos.pos_order", "sales.sales_order", "inventory.stock_level", "ecommerce.web_order", "crm.deal", "accounting.invoice"],
- "setupEntities": ["master-data.party", "master-data.product"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse"],
+ "defaultBi": {
+  "source": "pos.pos_order",
+  "label": "Đơn bán hàng",
+  "dashboardName": "Tổng quan bán lẻ",
+  "metrics": [
+   {
+    "name": "Doanh thu POS đã hoàn tất",
+    "source": "pos.pos_order",
+    "operation": "sum",
+    "field": "total",
+    "filters": {
+     "status": "completed"
+    }
+   },
+   {
+    "name": "Giá trị đơn POS trung bình đã hoàn tất",
+    "source": "pos.pos_order",
+    "operation": "avg",
+    "field": "total",
+    "filters": {
+     "status": "completed"
+    }
+   },
+   {
+    "name": "Đơn POS đã hoàn tiền",
+    "source": "pos.pos_order",
+    "operation": "count",
+    "filters": {
+     "status": "refunded"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Doanh thu theo cửa hàng",
-  "Giá trị đơn trung bình",
-  "Vòng quay tồn kho",
-  "Tỷ lệ khách quay lại"
+  "Doanh thu POS đã hoàn tất",
+  "Giá trị đơn POS trung bình đã hoàn tất",
+  "Đơn POS đã hoàn tiền"
  ]
 }

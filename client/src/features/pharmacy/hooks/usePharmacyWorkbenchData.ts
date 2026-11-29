@@ -80,7 +80,10 @@ export function usePharmacyWorkbenchData({ t }: { t: TranslateFn }): PharmacyWor
       setDispensedDataAvailable((orderResponse as TaggedListResponse).sourceLoaded === true);
       const dispensed = new Map<string, Map<string, string>>();
       for (const order of orderResponse.items || []) {
-        if (order.status !== 'completed' || !order.prescription) continue;
+        // A refund reverses the sale, but it does not mean the medicine was
+        // physically returned. The backend's prescription limit check counts
+        // both completed and refunded orders for the same reason.
+        if (!['completed', 'refunded'].includes(String(order.status || '')) || !order.prescription) continue;
         const rxId = String(order.prescription);
         const quantities = dispensed.get(rxId) || new Map<string, string>();
         for (const line of Array.isArray(order.lines) ? (order.lines as RecordRow[]) : []) {

@@ -1,5 +1,6 @@
 {
  "id": "fnb",
+ "startRoute": "#/restaurant",
  "name": "Nhà hàng - Quán cà phê (F&B)",
  "description": "Nhà hàng, quán cà phê, chuỗi đồ uống, bếp trung tâm.",
  "modules": [
@@ -424,11 +425,43 @@
   }
 },
  "summaryEntities": ["restaurant.table_order", "restaurant.kitchen_ticket", "pos.pos_order", "inventory.stock_level", "purchasing.purchase_order"],
- "setupEntities": ["restaurant.table", "restaurant.menu_item"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse", "restaurant.table", "restaurant.menu_item"],
+ "defaultBi": {
+  "source": "restaurant.table_order",
+  "label": "Order bàn",
+  "dashboardName": "Tổng quan nhà hàng",
+  "metrics": [
+   {
+    "name": "Doanh thu order bàn hoàn tất",
+    "source": "restaurant.table_order",
+    "operation": "sum",
+    "field": "total",
+    "filters": {
+     "status": "completed"
+    }
+   },
+   {
+    "name": "Giá trị order bàn trung bình đã hoàn tất",
+    "source": "restaurant.table_order",
+    "operation": "avg",
+    "field": "total",
+    "filters": {
+     "status": "completed"
+    }
+   },
+   {
+    "name": "Order đang phục vụ",
+    "source": "restaurant.table_order",
+    "operation": "count",
+    "filters": {
+     "status": "served"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Doanh thu theo ca",
-  "Thời gian lên món",
-  "Food cost %",
-  "Số lượt khách/bàn"
+  "Doanh thu order bàn hoàn tất",
+  "Giá trị order bàn trung bình đã hoàn tất",
+  "Order đang phục vụ"
  ]
 }

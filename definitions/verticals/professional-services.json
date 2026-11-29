@@ -1,5 +1,6 @@
 {
  "id": "professional-services",
+ "startRoute": "#/cases",
  "name": "Dịch vụ chuyên nghiệp",
  "description": "Luật, kế toán - kiểm toán, tư vấn, agency, kiến trúc.",
  "modules": [
@@ -327,10 +328,43 @@
 },
  "summaryEntities": ["case-management.case", "case-management.time_entry", "project.project", "crm.deal", "accounting.invoice"],
  "setupEntities": ["master-data.party", "case-management.case"],
+ "defaultBi": {
+  "source": "case-management.time_entry",
+  "label": "Bản ghi giờ công theo vụ việc",
+  "dashboardName": "Tổng quan dịch vụ chuyên nghiệp",
+  "metrics": [
+   {
+    "name": "Giá trị giờ công chưa xuất hóa đơn",
+    "source": "case-management.time_entry",
+    "operation": "sum",
+    "field": "amount",
+    "filters": {
+     "status": "recorded"
+    }
+   },
+   {
+    "name": "Giờ công chưa xuất hóa đơn",
+    "source": "case-management.time_entry",
+    "operation": "sum",
+    "field": "hours",
+    "filters": {
+     "status": "recorded"
+    }
+   },
+   {
+    "name": "Doanh thu giờ công đã xuất hóa đơn",
+    "source": "case-management.time_entry",
+    "operation": "sum",
+    "field": "amount",
+    "filters": {
+     "status": "billed"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Tỷ lệ giờ tính phí",
-  "Doanh thu theo vụ việc",
-  "WIP chưa xuất hóa đơn",
-  "Doanh thu/nhân sự"
+  "Giá trị giờ công chưa xuất hóa đơn",
+  "Giờ công chưa xuất hóa đơn",
+  "Doanh thu giờ công đã xuất hóa đơn"
  ]
 }

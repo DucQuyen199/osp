@@ -71,6 +71,12 @@
           "type": "string",
           "required": false,
           "system": true
+    },
+    {
+     "name": "ticket_tax_category",
+     "type": "string",
+     "required": false,
+     "system": true
         }
       ],
       "states": {
@@ -134,6 +140,12 @@
           "type": "string",
           "required": false,
           "system": true
+    },
+    {
+     "name": "vat_return_category",
+     "type": "string",
+     "required": false,
+     "system": true
         },
         {
           "name": "tax_amount",

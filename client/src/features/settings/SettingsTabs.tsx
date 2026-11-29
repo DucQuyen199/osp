@@ -2,6 +2,7 @@ import { uiText } from '../../lib/i18n.ts';
 
 const TABS: ReadonlyArray<readonly [string, string]> = [
   ['business-time', 'Múi giờ nghiệp vụ'],
+  ['einvoice', 'Hóa đơn điện tử'],
   ['currency', 'Tiền tệ'],
   ['users', 'Người dùng'], ['roles', 'Vai trò'], ['modules', 'Phân hệ'], ['fields', 'Trường mở rộng'],
   ['inventory', 'Tồn kho'], ['budget', 'Ngân sách'], ['data', 'Dữ liệu'], ['tokens', 'API token'], ['audit', 'Nhật ký'],

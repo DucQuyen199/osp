@@ -275,6 +275,64 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .quality-partial-release { display: grid; gap: .35rem; padding-top: .35rem; border-top: 1px solid var(--border); }
 .quality-hold-actions .input { min-width: 10rem; }
 
+.event-ticket-print { display: none; }
+
+.event-qr-scanner {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+.event-qr-scanner-head { align-items: center; justify-content: space-between; }
+.event-qr-scanner-head p { margin: 0; }
+.event-qr-scanner-video {
+  display: block;
+  width: min(100%, 520px);
+  max-height: 360px;
+  margin: 0 auto;
+  border-radius: 8px;
+  background: var(--text);
+  object-fit: cover;
+}
+.event-qr-scanner .alert { margin: 0; }
+@media print {
+  body:has(.event-ticket-print.is-printing) * { visibility: hidden !important; }
+  body:has(.event-ticket-print.is-printing) .event-ticket-print.is-printing,
+  body:has(.event-ticket-print.is-printing) .event-ticket-print.is-printing * { visibility: visible !important; }
+  .event-ticket-print.is-printing {
+    display: flex !important;
+    position: fixed;
+    inset: 0 auto auto 0;
+    width: 80mm;
+    min-height: 120mm;
+    margin: 0;
+    padding: 7mm;
+    flex-direction: column;
+    justify-content: space-between;
+    border: 1px dashed var(--print-rule);
+    border-radius: 0;
+    box-shadow: none;
+    color: var(--print-ink);
+    background: var(--print-surface);
+    font: 10pt/1.35 system-ui, sans-serif;
+    break-inside: avoid;
+  }
+  .event-ticket-print header { text-align: center; }
+  .event-ticket-print h1 { margin: .4rem 0; font-size: 18pt; }
+  .event-ticket-print p { margin: .2rem 0; }
+  .event-ticket-kicker { font-size: 8pt; font-weight: 700; letter-spacing: .14em; }
+  .event-ticket-print dl { display: grid; gap: .4rem; margin: 1rem 0; }
+  .event-ticket-print dl div { display: flex; justify-content: space-between; gap: .5rem; border-bottom: 1px solid var(--print-rule); padding-bottom: .25rem; }
+  .event-ticket-print dt { font-weight: 600; }
+  .event-ticket-print dd { margin: 0; text-align: right; }
+  .event-ticket-print footer { display: grid; gap: .4rem; text-align: center; }
+  .event-ticket-qr { width: 38mm; height: 38mm; justify-self: center; image-rendering: pixelated; }
+  .event-ticket-code { overflow-wrap: anywhere; font: 700 9pt/1.2 ui-monospace, monospace; letter-spacing: .02em; }
+}
+
 .pos-receipt { display: none; }
 .pos-receipt header, .pos-receipt footer { display: grid; gap: .2rem; text-align: center; }
 .pos-receipt header strong { font-size: 1.15rem; }

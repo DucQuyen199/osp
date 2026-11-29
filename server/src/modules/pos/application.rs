@@ -442,6 +442,7 @@ pub async fn prepare_document(
     document: &mut Map<String, Value>,
 ) -> R<Vec<String>> {
     let is_open = document.get("status").and_then(Value::as_str) == Some("open");
+    let effective_tax_date = crate::modules::master_data::effective_tax_date(tenant, document);
     let Some(lines) = document.get_mut("lines").and_then(Value::as_array_mut) else {
         return Ok(Vec::new());
     };
@@ -552,10 +553,10 @@ pub async fn prepare_document(
             ));
             continue;
         };
-        let (tax_rate, tax_name) = if let Some(tax_id) = tax_id {
+        let (tax_rate, tax_name, vat_return_category) = if let Some(tax_id) = tax_id {
             let Some(tax) = tx
                 .query_opt(
-                    "SELECT name, rate::text FROM master_data__tax WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                    "SELECT name, rate::text, valid_from::text, valid_until::text, vat_return_category FROM master_data__tax WHERE tenant_id = $1 AND id = $2 FOR SHARE",
                     &[&tenant.id, &tax_id],
                 )
                 .await?
@@ -564,6 +565,17 @@ pub async fn prepare_document(
                 continue;
             };
             let name: String = tax.get(0);
+            let valid_from: Option<String> = tax.get(2);
+            let valid_until: Option<String> = tax.get(3);
+            if let Some(message) = crate::modules::master_data::tax_validity_message(
+                &name,
+                valid_from.as_deref(),
+                valid_until.as_deref(),
+                &effective_tax_date,
+            ) {
+                errors.push(format!("POS tax on line {}: {message}", index + 1));
+                continue;
+            }
             let rate_text: String = tax.get(1);
             let Some(rate) = money::decimal_str(&rate_text)
                 .filter(|rate| (Decimal::ZERO..=Decimal::ONE_HUNDRED).contains(rate))
@@ -571,9 +583,10 @@ pub async fn prepare_document(
                 errors.push(format!("POS tax rate on line {} is invalid", index + 1));
                 continue;
             };
-            (rate, Some(name))
+            let category: Option<String> = tax.get(4);
+            (rate, Some(name), category)
         } else {
-            (Decimal::ZERO, None)
+            (Decimal::ZERO, None, None)
         };
         let Some((discount, net, line_tax, line_total)) =
             money::line_amounts(qty, unit_price, Decimal::ZERO, tax_rate)
@@ -611,6 +624,7 @@ pub async fn prepare_document(
             "net_amount",
             "tax_rate",
             "tax_name",
+            "vat_return_category",
             "tax_amount",
             "line_total",
         ] {
@@ -641,6 +655,9 @@ pub async fn prepare_document(
         }
         if let Some(tax_name) = tax_name {
             line.insert("tax_name".into(), json!(tax_name));
+        }
+        if let Some(category) = vat_return_category {
+            line.insert("vat_return_category".into(), json!(category));
         }
         let kind = kind.unwrap_or_else(|| "goods".into());
         line.insert("kind".into(), json!(kind));

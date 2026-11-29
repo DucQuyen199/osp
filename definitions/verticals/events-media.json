@@ -1,5 +1,6 @@
 {
  "id": "events-media",
+ "startRoute": "#/event-ops",
  "name": "Sự kiện - Truyền thông",
  "description": "Tổ chức sự kiện, hội nghị, rạp/phòng trà, agency truyền thông.",
  "modules": [
@@ -315,11 +316,42 @@
   }
 },
  "summaryEntities": ["events.event", "events.ticket", "crm.deal", "project.project", "accounting.invoice"],
- "setupEntities": ["events.event", "master-data.party"],
+ "setupEntities": ["master-data.party", "events.event"],
+ "defaultBi": {
+  "source": "events.ticket",
+  "label": "Vé sự kiện",
+  "dashboardName": "Tổng quan sự kiện",
+  "metrics": [
+   {
+    "name": "Vé đã bán, chờ check-in",
+    "source": "events.ticket",
+    "operation": "count",
+    "filters": {
+     "status": "sold"
+    }
+   },
+   {
+    "name": "Vé đã check-in",
+    "source": "events.ticket",
+    "operation": "count",
+    "filters": {
+     "status": "checked_in"
+    }
+   },
+   {
+    "name": "Giá vé trung bình đã bán",
+    "source": "events.ticket",
+    "operation": "avg",
+    "field": "price",
+    "filters": {
+     "status": "sold"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Tỷ lệ lấp đầy sự kiện",
-  "Doanh thu vé",
-  "Chi phí/khách",
-  "Tỷ lệ check-in"
+  "Vé đã bán, chờ check-in",
+  "Vé đã check-in",
+  "Giá vé trung bình đã bán"
  ]
 }

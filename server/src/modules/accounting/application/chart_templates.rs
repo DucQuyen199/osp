@@ -80,6 +80,85 @@ fn find_template(id: &str) -> Option<&'static ChartTemplate> {
 }
 
 impl Kernel {
+    pub(crate) fn accounting_chart_template_exists(&self, template_id: &str) -> bool {
+        find_template(template_id).is_some()
+    }
+
+    pub(crate) async fn seed_accounting_chart_template(
+        &self,
+        tx: &Tx<'_>,
+        tenant: &Tenant,
+        template_id: &str,
+    ) -> R<()> {
+        let template = find_template(template_id).ok_or_else(|| {
+            ApiError::new(
+                422,
+                "CHART_TEMPLATE_NOT_FOUND",
+                "Hãy chọn mẫu hệ thống tài khoản được hỗ trợ",
+            )
+        })?;
+        let entity = self.ent(tenant, "accounting.account")?;
+        let accounts = template
+            .accounts
+            .iter()
+            .chain(template.details.iter())
+            .collect::<Vec<_>>();
+        let codes = accounts
+            .iter()
+            .map(|account| account.code.to_owned())
+            .collect::<Vec<_>>();
+        let rows = tx
+            .query(
+                "SELECT id, code FROM accounting__account WHERE tenant_id = $1 AND code = ANY($2)",
+                &[&tenant.id, &codes],
+            )
+            .await?;
+        let mut account_ids = rows
+            .into_iter()
+            .map(|row| (row.get::<_, String>(1), row.get::<_, uuid::Uuid>(0)))
+            .collect::<HashMap<_, _>>();
+        for account in accounts {
+            if account_ids.contains_key(account.code) {
+                continue;
+            }
+            let mut data = Map::from_iter([
+                ("code".into(), json!(account.code)),
+                ("name".into(), json!(account.name)),
+                ("kind".into(), json!(account.kind)),
+            ]);
+            if let Some(parent_code) = account.parent_code {
+                let parent_id = account_ids.get(parent_code).copied().ok_or_else(|| {
+                    ApiError::internal(format!(
+                        "Chart template {} is missing parent account {parent_code}",
+                        template.id
+                    ))
+                })?;
+                data.insert("parent".into(), json!(parent_id));
+            }
+            let created = self
+                .create_in(
+                    tx,
+                    &Actor::System,
+                    tenant,
+                    &entity,
+                    data,
+                    &Opts::silent_top(),
+                )
+                .await?;
+            let account_id = created["id"]
+                .as_str()
+                .and_then(|id| uuid::Uuid::parse_str(id).ok())
+                .ok_or_else(|| ApiError::internal("Seeded account has no valid id"))?;
+            account_ids.insert(account.code.to_owned(), account_id);
+        }
+        tx.execute(
+            "UPDATE osp_tenants SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{accountingStandard}', to_jsonb($2::text), true) WHERE id = $1",
+            &[&tenant.id, &template.id],
+        )
+        .await?;
+        Ok(())
+    }
+
     pub async fn accounting_chart_templates(&self, actor: &Actor, tenant: &Tenant) -> R<Value> {
         self.ent(tenant, "accounting.account")?;
         self.authorize(tenant, actor, "accounting.account.read")?;
@@ -259,6 +338,13 @@ impl Kernel {
                 .ok_or_else(|| ApiError::internal("Created account has no valid id"))?;
             account_ids.insert(account.code.to_owned(), account_id);
             created.push(created_account);
+        }
+
+        if tenant.has_module("payroll") {
+            self.seed_default_vietnam_2026_tax_policy(&tx, tenant)
+                .await?;
+            self.seed_default_vietnam_2026_contribution_policies(&tx, tenant)
+                .await?;
         }
 
         self.audit(

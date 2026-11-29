@@ -135,6 +135,16 @@ fn providers() -> Vec<Provider> {
     .collect()
 }
 
+pub(crate) fn email_transport_configured() -> bool {
+    let email_provider = providers()
+        .iter()
+        .any(|provider| provider.channel == "email");
+    match smtp::SmtpSender::from_env() {
+        Ok(smtp) => smtp.is_some() || email_provider,
+        Err(_) => false,
+    }
+}
+
 /// Claims and delivers a bounded batch. No provider configuration means the
 /// queue remains untouched; network requests happen outside PostgreSQL txs.
 pub async fn run_once(kernel: &Kernel) -> R<u32> {

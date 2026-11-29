@@ -1,7 +1,7 @@
 //! Tenant-scoped payroll consistency and approval checks.
 use super::application::{
-    calculate_contributions, calculate_income_tax, calculate_overtime_pay,
-    load_contribution_policy, load_tax_policy,
+    ContributionCalculation, calculate_contributions, calculate_income_tax, calculate_overtime_pay,
+    load_contribution_policy, load_tax_policy, validate_contribution_components,
 };
 use crate::{db::Tx, error::R, kernel::Tenant, money};
 use chrono::{Datelike, NaiveDate};

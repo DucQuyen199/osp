@@ -109,6 +109,7 @@ export function useAuthWorkflow({ route, onSignedIn }: UseAuthWorkflowOptions) {
     try {
       const tenant = await api<SignupResponse>('/api/tenants', { method: 'POST', body: {
         name: String(values.get('company') || '').trim(), vertical: vertical || undefined,
+        accountingStandard: String(values.get('accountingStandard') || 'tt99_2025'),
         admin: {
           name: String(values.get('adminName') || '').trim(),
           email: String(values.get('email') || '').trim(),

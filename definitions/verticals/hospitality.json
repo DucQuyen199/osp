@@ -1,5 +1,6 @@
 {
  "id": "hospitality",
+ "startRoute": "#/hotel",
  "name": "Khách sạn - Du lịch lưu trú",
  "description": "Khách sạn, resort, homestay, nhà nghỉ.",
  "modules": [
@@ -338,11 +339,43 @@
   }
 },
  "summaryEntities": ["hotel.reservation", "hotel.room", "restaurant.table_order", "pos.pos_order", "accounting.invoice"],
- "setupEntities": ["hotel.room_type", "hotel.room"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse", "hotel.room_type", "hotel.room"],
+ "defaultBi": {
+  "source": "hotel.reservation",
+  "label": "Đặt phòng",
+  "dashboardName": "Tổng quan khách sạn",
+  "metrics": [
+   {
+    "name": "Doanh thu đặt phòng đã trả phòng",
+    "source": "hotel.reservation",
+    "operation": "sum",
+    "field": "total",
+    "filters": {
+     "status": "checked_out"
+    }
+   },
+   {
+    "name": "Giá phòng trung bình mỗi đêm đã trả phòng",
+    "source": "hotel.reservation",
+    "operation": "avg",
+    "field": "nightly_rate",
+    "filters": {
+     "status": "checked_out"
+    }
+   },
+   {
+    "name": "Khách đang lưu trú",
+    "source": "hotel.reservation",
+    "operation": "count",
+    "filters": {
+     "status": "checked_in"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Công suất phòng (OCC)",
-  "ADR",
-  "RevPAR",
-  "Doanh thu dịch vụ phụ trợ"
+  "Doanh thu đặt phòng đã trả phòng",
+  "Giá phòng trung bình mỗi đêm đã trả phòng",
+  "Khách đang lưu trú"
  ]
 }

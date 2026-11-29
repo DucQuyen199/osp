@@ -190,6 +190,8 @@ pub struct Vertical {
     pub id: String,
     pub name: String,
     pub description: String,
+    #[serde(default, rename = "startRoute")]
+    pub start_route: Option<String>,
     pub modules: Vec<String>,
     #[serde(default)]
     pub terminology: BTreeMap<String, String>,
@@ -203,8 +205,32 @@ pub struct Vertical {
     pub setup_entities: Vec<String>,
     #[serde(default)]
     pub kpis: Vec<String>,
+    #[serde(default, rename = "defaultBi")]
+    pub default_bi: Option<VerticalBiDef>,
     #[serde(default)]
     pub seeds: Vec<SeedSpec>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerticalBiDef {
+    pub source: String,
+    pub label: String,
+    pub dashboard_name: String,
+    #[serde(default)]
+    pub metrics: Vec<VerticalBiMetricDef>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerticalBiMetricDef {
+    pub name: String,
+    pub source: String,
+    pub operation: String,
+    #[serde(default)]
+    pub field: Option<String>,
+    #[serde(default)]
+    pub filters: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone)]

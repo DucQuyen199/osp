@@ -1,5 +1,6 @@
 {
  "id": "ngo-government",
+ "startRoute": "#/charity",
  "name": "Tổ chức phi lợi nhuận - Cơ quan công",
  "description": "NGO, quỹ từ thiện, hiệp hội, đơn vị hành chính sự nghiệp.",
  "modules": [
@@ -338,11 +339,43 @@
   }
 },
  "summaryEntities": ["charity.program", "charity.donation", "charity.disbursement", "case-management.case", "budget.budget"],
- "setupEntities": ["charity.program", "master-data.party"],
+ "setupEntities": ["master-data.party", "charity.program"],
+ "defaultBi": {
+  "source": "charity.disbursement",
+  "label": "Khoản giải ngân",
+  "dashboardName": "Tổng quan chương trình",
+  "metrics": [
+   {
+    "name": "Tiền giải ngân đã chi",
+    "source": "charity.disbursement",
+    "operation": "sum",
+    "field": "amount",
+    "filters": {
+     "status": "paid"
+    }
+   },
+   {
+    "name": "Số khoản giải ngân đã chi",
+    "source": "charity.disbursement",
+    "operation": "count",
+    "filters": {
+     "status": "paid"
+    }
+   },
+   {
+    "name": "Giá trị khoản giải ngân trung bình đã chi",
+    "source": "charity.disbursement",
+    "operation": "avg",
+    "field": "amount",
+    "filters": {
+     "status": "paid"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Tỷ lệ giải ngân ngân sách",
-  "Số người thụ hưởng",
-  "Chi phí quản lý %",
-  "Tiến độ chương trình"
+  "Tiền giải ngân đã chi",
+  "Số khoản giải ngân đã chi",
+  "Giá trị khoản giải ngân trung bình đã chi"
  ]
 }

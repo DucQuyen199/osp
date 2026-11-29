@@ -4,9 +4,11 @@ use crate::db::Tx;
 use crate::defs::{FieldDef, parse_field};
 use crate::error::{ApiError, R};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use uuid::Uuid;
+
+const VERTICAL_BI_DASHBOARD_VERSION: i64 = 3;
 
 pub struct AdminInput {
     pub name: Option<String>,
@@ -17,6 +19,7 @@ pub struct AdminInput {
 pub struct CreateTenant {
     pub name: String,
     pub vertical: Option<String>,
+    pub accounting_standard: Option<String>,
     pub modules: Vec<String>,
     pub admin: Option<AdminInput>,
     pub require_email_verification: bool,
@@ -42,26 +45,89 @@ impl Kernel {
             super::auth::check_password(p)?;
         }
 
-        let mut wanted: Vec<String> = vertical
-            .as_ref()
-            .map(|v| v.modules.clone())
-            .unwrap_or_default();
-        wanted.extend(input.modules.iter().cloned());
-        let installed: Vec<String> = wanted
-            .into_iter()
-            .filter(|id| {
-                let ok = self.reg.modules.contains_key(id);
-                if !ok {
-                    warnings.push(format!(
-                        "Module \"{id}\" chưa được cài trong hệ thống này, bỏ qua"
-                    ));
+        let required_modules = if let Some(vertical) = &vertical {
+            let missing = vertical
+                .modules
+                .iter()
+                .filter(|id| !self.reg.modules.contains_key(*id))
+                .cloned()
+                .collect::<Vec<_>>();
+            if !missing.is_empty() {
+                return Err(ApiError::new(
+                    503,
+                    "VERTICAL_PACKAGE_INCOMPLETE",
+                    format!(
+                        "Gói ngành \"{}\" chưa sẵn sàng: thiếu module {}",
+                        vertical.name,
+                        missing.join(", ")
+                    ),
+                )
+                .with_details(json!({ "vertical": vertical.id, "missingModules": missing })));
+            }
+
+            let required = self.reg.closure(&vertical.modules).map_err(|error| {
+                ApiError::new(
+                    503,
+                    "VERTICAL_PACKAGE_INCOMPLETE",
+                    format!(
+                        "Không thể cài đầy đủ gói ngành \"{}\": {error}",
+                        vertical.name
+                    ),
+                )
+                .with_details(json!({ "vertical": vertical.id }))
+            })?;
+
+            for qname in vertical
+                .setup_entities
+                .iter()
+                .chain(vertical.summary_entities.iter())
+                .chain(vertical.custom_fields.keys())
+            {
+                let entity = self.reg.entity(qname).ok_or_else(|| {
+                    ApiError::new(
+                        503,
+                        "VERTICAL_PACKAGE_INCOMPLETE",
+                        format!(
+                            "Gói ngành \"{}\" tham chiếu dữ liệu chưa được cài: {qname}",
+                            vertical.name
+                        ),
+                    )
+                    .with_details(json!({ "vertical": vertical.id, "entity": qname }))
+                })?;
+                if !required.contains(&entity.module) {
+                    return Err(ApiError::new(
+                        503,
+                        "VERTICAL_PACKAGE_INCOMPLETE",
+                        format!(
+                            "Gói ngành \"{}\" chưa bật module \"{}\" cho {qname}",
+                            vertical.name, entity.module
+                        ),
+                    )
+                    .with_details(json!({
+                        "vertical": vertical.id,
+                        "entity": qname,
+                        "missingModule": entity.module
+                    })));
                 }
-                ok
-            })
-            .collect();
+            }
+            required
+        } else {
+            Vec::new()
+        };
+
+        let mut wanted = required_modules;
+        for id in &input.modules {
+            if self.reg.modules.contains_key(id) {
+                wanted.push(id.clone());
+            } else {
+                warnings.push(format!(
+                    "Module \"{id}\" chưa được cài trong hệ thống này, bỏ qua"
+                ));
+            }
+        }
         let modules = self
             .reg
-            .closure(&installed)
+            .closure(&wanted)
             .map_err(|e| ApiError::new(404, "MODULE_NOT_FOUND", e))?;
 
         let mut roles = base_roles();
@@ -75,14 +141,33 @@ impl Kernel {
                     .reg
                     .entity(q)
                     .is_some_and(|d| modules.contains(&d.module));
-                if enabled {
-                    extensions.insert(q.clone(), fields.clone());
-                } else {
-                    warnings.push(format!("Bỏ qua trường mở rộng cho {q} (module chưa bật)"));
+                if !enabled {
+                    return Err(ApiError::new(
+                        503,
+                        "VERTICAL_PACKAGE_INCOMPLETE",
+                        format!(
+                            "Gói ngành \"{}\" không thể cài trường mở rộng cho {q}",
+                            v.name
+                        ),
+                    )
+                    .with_details(json!({ "vertical": v.id, "entity": q })));
                 }
+                extensions.insert(q.clone(), fields.clone());
             }
         }
+        let accounting_standard = input.accounting_standard.as_deref().unwrap_or("tt99_2025");
+        if !self.accounting_chart_template_exists(accounting_standard) {
+            return Err(ApiError::new(
+                422,
+                "CHART_TEMPLATE_NOT_FOUND",
+                "Hãy chọn mẫu hệ thống tài khoản được hỗ trợ",
+            ));
+        }
         let id = format!("t_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let mut settings = json!({ "allowNegativeStock": false, "inventoryCostMethod": "moving_average", "baseCurrency": "VND", "enforceBudgetControl": false, "businessTimezone": "Asia/Ho_Chi_Minh" });
+        if let Some(settings) = settings.as_object_mut() {
+            settings.insert("accountingStandard".into(), json!(accounting_standard));
+        }
         let tenant = Tenant {
             id: id.clone(),
             name: input.name.clone(),
@@ -94,7 +179,7 @@ impl Kernel {
                 .as_ref()
                 .map(|v| v.terminology.clone())
                 .unwrap_or_default(),
-            settings: json!({ "allowNegativeStock": false, "inventoryCostMethod": "moving_average", "baseCurrency": "VND", "enforceBudgetControl": false, "businessTimezone": "UTC" }),
+            settings,
             extensions,
             roles: roles.clone(),
             created_at: String::new(),
@@ -206,8 +291,35 @@ impl Kernel {
                 self.apply_seeds(&tx, &tenant, mid, seeds).await?;
             }
         }
+        if modules.iter().any(|module| module == "accounting") {
+            self.seed_accounting_chart_template(&tx, &tenant, accounting_standard)
+                .await?;
+        }
+        if tenant.has_module("payroll") && tenant.has_module("accounting") {
+            self.seed_default_vietnam_2026_tax_policy(&tx, &tenant)
+                .await?;
+            self.seed_default_vietnam_2026_contribution_policies(&tx, &tenant)
+                .await?;
+        }
         if let Some(v) = &vertical {
             self.apply_seeds(&tx, &tenant, &v.id, &v.seeds).await?;
+            if modules.contains(&"bi".to_string()) {
+                if let Some(dashboard_id) = self.seed_vertical_bi(&tx, &tenant, v).await? {
+                    let mut settings = tenant.settings.clone();
+                    if let Some(settings) = settings.as_object_mut() {
+                        settings.insert("industryDashboardId".into(), json!(dashboard_id));
+                        settings.insert(
+                            "industryDashboardVersion".into(),
+                            json!(VERTICAL_BI_DASHBOARD_VERSION),
+                        );
+                    }
+                    tx.execute(
+                        "UPDATE osp_tenants SET settings = $2 WHERE id = $1",
+                        &[&id, &settings],
+                    )
+                    .await?;
+                }
+            }
         }
         self.audit_raw(
             &tx,
@@ -221,6 +333,768 @@ impl Kernel {
         tx.commit().await?;
         let t = self.tenant(&id).await?;
         Ok((t, token, warnings))
+    }
+
+    async fn seed_vertical_bi(
+        &self,
+        tx: &Tx<'_>,
+        tenant: &Tenant,
+        vertical: &crate::defs::Vertical,
+    ) -> R<Option<String>> {
+        let Some(definition) = vertical.default_bi.as_ref() else {
+            return Ok(None);
+        };
+        let source = self.ent(tenant, &definition.source)?;
+        let Some(status_field) = source.state_field() else {
+            return Err(ApiError::new(
+                500,
+                "INVALID_VERTICAL_BI",
+                format!(
+                    "{} must have a workflow status for its starter dashboard",
+                    definition.source
+                ),
+            ));
+        };
+        if !source.is_typed(status_field) {
+            return Err(ApiError::new(
+                500,
+                "INVALID_VERTICAL_BI",
+                format!("{} has no typed workflow status field", definition.source),
+            ));
+        }
+
+        let report_entity = self.ent(tenant, "bi.report")?;
+        let kpi_entity = self.ent(tenant, "bi.kpi")?;
+        let dashboard_entity = self.ent(tenant, "bi.dashboard")?;
+        let kpi_report = self
+            .create_in(
+                tx,
+                &Actor::System,
+                tenant,
+                &report_entity,
+                json!({
+                    "name": format!("{} · Tổng số", definition.label),
+                    "query": {
+                        "source": definition.source,
+                        "aggregate": { "operation": "count" },
+                        "limit": 1
+                    }
+                })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+                &super::Opts::silent_top(),
+            )
+            .await?;
+        let kpi = self
+            .create_in(
+                tx,
+                &Actor::System,
+                tenant,
+                &kpi_entity,
+                json!({
+                "name": format!("Số {} ghi nhận", definition.label),
+                    "report": kpi_report.get("id").and_then(Value::as_str).unwrap_or_default()
+                })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+                &super::Opts::silent_top(),
+            )
+            .await?;
+        let status_report = self
+            .create_in(
+                tx,
+                &Actor::System,
+                tenant,
+                &report_entity,
+                json!({
+                    "name": format!("{} · Theo trạng thái", definition.label),
+                    "query": {
+                        "source": definition.source,
+                        "aggregate": { "operation": "count" },
+                        "group_by": status_field,
+                        "sort": "group",
+                        "direction": "asc",
+                        "limit": 100
+                    }
+                })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+                &super::Opts::silent_top(),
+            )
+            .await?;
+        let mut widgets = vec![
+            json!({ "type": "kpi", "kpi": kpi.get("id").and_then(Value::as_str).unwrap_or_default() }),
+            json!({ "type": "bar", "report": status_report.get("id").and_then(Value::as_str).unwrap_or_default() }),
+        ];
+        for metric in &definition.metrics {
+            let metric_report = self
+                .create_in(
+                    tx,
+                    &Actor::System,
+                    tenant,
+                    &report_entity,
+                    json!({
+                        "name": format!("{} · Nguồn KPI", metric.name),
+                        "query": {
+                            "source": metric.source,
+                            "aggregate": { "operation": metric.operation, "field": metric.field },
+                            "filters": metric.filters,
+                            "limit": 1
+                        }
+                    })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                    &super::Opts::silent_top(),
+                )
+                .await?;
+            let metric_kpi = self
+                .create_in(
+                    tx,
+                    &Actor::System,
+                    tenant,
+                    &kpi_entity,
+                    json!({
+                        "name": metric.name,
+                        "report": metric_report.get("id").and_then(Value::as_str).unwrap_or_default()
+                    })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                    &super::Opts::silent_top(),
+                )
+                .await?;
+            widgets.push(json!({
+                "type": "kpi",
+                "kpi": metric_kpi.get("id").and_then(Value::as_str).unwrap_or_default()
+            }));
+        }
+        let dashboard = self
+            .create_in(
+                tx,
+                &Actor::System,
+                tenant,
+                &dashboard_entity,
+                json!({
+                    "name": definition.dashboard_name,
+                    "widgets": widgets
+                })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+                &super::Opts::silent_top(),
+            )
+            .await?;
+        Ok(dashboard
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_owned))
+    }
+
+    pub async fn ensure_default_inventory_warehouses(&self) -> R<usize> {
+        if !self.reg.modules.contains_key("inventory") {
+            return Ok(0);
+        }
+        let candidates = {
+            let conn = self.pool.get().await?;
+            conn.query(
+                "SELECT t.id FROM osp_tenants t WHERE 'inventory' = ANY(t.modules) \
+                 AND NOT EXISTS (SELECT 1 FROM inventory__warehouse w WHERE w.tenant_id = t.id) \
+                 ORDER BY t.created_at",
+                &[],
+            )
+            .await?
+            .into_iter()
+            .map(|row| row.get::<_, String>(0))
+            .collect::<Vec<_>>()
+        };
+        let mut installed = 0;
+        for tenant_id in candidates {
+            match self.ensure_default_inventory_warehouse(&tenant_id).await {
+                Ok(true) => installed += 1,
+                Ok(false) => {}
+                Err(error) => tracing::warn!(
+                    tenant = %tenant_id,
+                    error = %error,
+                    "Could not install the default inventory warehouse"
+                ),
+            }
+        }
+        Ok(installed)
+    }
+
+    /// Backfill standard Vietnam VAT codes, declaration categories, and validity dates.
+    /// Existing document lines keep their stored tax snapshots; this only makes future
+    /// transactions use dated tax codes and gives existing tenants the missing 5% rate.
+    pub async fn ensure_default_vietnam_vat_codes(&self) -> R<usize> {
+        if !self.reg.modules.contains_key("master-data") {
+            return Ok(0);
+        }
+        let candidates = {
+            let conn = self.pool.get().await?;
+            conn.query(
+                "SELECT t.id FROM osp_tenants t WHERE 'master-data' = ANY(t.modules) \
+                 AND (NOT EXISTS (SELECT 1 FROM master_data__tax x WHERE x.tenant_id = t.id AND lower(x.name) = 'vat 5%') \
+                   OR EXISTS (SELECT 1 FROM master_data__tax x WHERE x.tenant_id = t.id AND lower(x.name) = 'vat 8%' AND x.rate::numeric = 8 AND x.valid_from IS NULL AND x.valid_until IS NULL) \
+                   OR EXISTS (SELECT 1 FROM master_data__tax x WHERE x.tenant_id = t.id AND lower(x.name) IN ('vat 0%', 'vat 5%', 'vat 8%', 'vat 10%') AND x.rate::numeric IN (0, 5, 8, 10) AND x.vat_return_category IS NULL)) \
+                 ORDER BY t.created_at",
+                &[],
+            )
+            .await?
+            .into_iter()
+            .map(|row| row.get::<_, String>(0))
+            .collect::<Vec<_>>()
+        };
+        let mut updated = 0;
+        for tenant_id in candidates {
+            match self
+                .ensure_default_vietnam_vat_codes_for_tenant(&tenant_id)
+                .await
+            {
+                Ok(true) => updated += 1,
+                Ok(false) => {}
+                Err(error) => tracing::warn!(
+                    tenant = %tenant_id,
+                    error = %error,
+                    "Could not install default Vietnam VAT codes"
+                ),
+            }
+        }
+        Ok(updated)
+    }
+
+    async fn ensure_default_vietnam_vat_codes_for_tenant(&self, tenant_id: &str) -> R<bool> {
+        let tenant = self.tenant(tenant_id).await?;
+        let mut conn = self.pool.get().await?;
+        let tx = Tx::begin(&mut conn, tenant_id, true).await?;
+        let Some(row) = tx
+            .query_opt(
+                "SELECT modules FROM osp_tenants WHERE id = $1 FOR UPDATE",
+                &[&tenant_id],
+            )
+            .await?
+        else {
+            tx.commit().await?;
+            return Ok(false);
+        };
+        let modules: Vec<String> = row.get(0);
+        if !modules.iter().any(|module| module == "master-data") {
+            tx.commit().await?;
+            return Ok(false);
+        }
+
+        let mut tenant = tenant.as_ref().clone();
+        tenant.modules = modules;
+        let tax = self.ent(&tenant, "master-data.tax")?;
+        let mut changed = false;
+        if tx
+            .query_opt(
+                "SELECT id FROM master_data__tax WHERE tenant_id = $1 AND lower(name) = 'vat 5%' LIMIT 1 FOR UPDATE",
+                &[&tenant_id],
+            )
+            .await?
+            .is_none()
+        {
+            self.create_in(
+                &tx,
+                &Actor::System,
+                &tenant,
+                &tax,
+                json!({ "name": "VAT 5%", "rate": 5 })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                &super::Opts::silent_top(),
+            )
+            .await?;
+            changed = true;
+        }
+
+        let legacy_rates = tx
+            .query(
+                "SELECT id::text FROM master_data__tax WHERE tenant_id = $1 AND lower(name) = 'vat 8%' \
+                 AND rate::numeric = 8 AND valid_from IS NULL AND valid_until IS NULL FOR UPDATE",
+                &[&tenant_id],
+            )
+            .await?;
+        for row in legacy_rates {
+            let id: String = row.get(0);
+            self.update_in(
+                &tx,
+                &Actor::System,
+                &tenant,
+                &tax,
+                &id,
+                json!({
+                    "valid_from": "2025-07-01",
+                    "valid_until": "2026-12-31"
+                })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+                &super::Opts::silent_top(),
+            )
+            .await?;
+            changed = true;
+        }
+        let unclassified_defaults = tx
+            .query(
+                "SELECT id::text FROM master_data__tax WHERE tenant_id = $1 AND lower(name) IN ('vat 0%', 'vat 5%', 'vat 8%', 'vat 10%') AND rate::numeric IN (0, 5, 8, 10) AND vat_return_category IS NULL FOR UPDATE",
+                &[&tenant_id],
+            )
+            .await?;
+        for row in unclassified_defaults {
+            let id: String = row.get(0);
+            self.update_in(
+                &tx,
+                &Actor::System,
+                &tenant,
+                &tax,
+                &id,
+                json!({ "vat_return_category": "taxable" })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                &super::Opts::silent_top(),
+            )
+            .await?;
+            changed = true;
+        }
+        tx.commit().await?;
+        if changed {
+            self.invalidate(tenant_id);
+        }
+        Ok(changed)
+    }
+
+    async fn ensure_default_inventory_warehouse(&self, tenant_id: &str) -> R<bool> {
+        let tenant = self.tenant(tenant_id).await?;
+        let mut conn = self.pool.get().await?;
+        let tx = Tx::begin(&mut conn, tenant_id, true).await?;
+        let Some(row) = tx
+            .query_opt(
+                "SELECT modules FROM osp_tenants WHERE id = $1 FOR UPDATE",
+                &[&tenant_id],
+            )
+            .await?
+        else {
+            tx.commit().await?;
+            return Ok(false);
+        };
+        let modules: Vec<String> = row.get(0);
+        if !modules.iter().any(|module| module == "inventory")
+            || tx
+                .query_opt(
+                    "SELECT id FROM inventory__warehouse WHERE tenant_id = $1 LIMIT 1",
+                    &[&tenant_id],
+                )
+                .await?
+                .is_some()
+        {
+            tx.commit().await?;
+            return Ok(false);
+        }
+        let mut tenant = tenant.as_ref().clone();
+        tenant.modules = modules;
+        let warehouse = self.ent(&tenant, "inventory.warehouse")?;
+        self.create_in(
+            &tx,
+            &Actor::System,
+            &tenant,
+            &warehouse,
+            json!({ "name": "Kho chính" })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+            &super::Opts::silent_top(),
+        )
+        .await?;
+        tx.commit().await?;
+        self.invalidate(tenant_id);
+        Ok(true)
+    }
+
+    pub async fn ensure_default_vietnam_2026_tax_policies(&self) -> R<usize> {
+        if !self.reg.modules.contains_key("payroll") || !self.reg.modules.contains_key("accounting")
+        {
+            return Ok(0);
+        }
+        let candidates = {
+            let conn = self.pool.get().await?;
+            conn.query(
+                "SELECT t.id FROM osp_tenants t \
+                 WHERE 'payroll' = ANY(t.modules) AND 'accounting' = ANY(t.modules) \
+                 AND EXISTS (SELECT 1 FROM accounting__account a WHERE a.tenant_id = t.id AND a.code = '3335' AND a.kind = 'liability') \
+                 AND NOT EXISTS (SELECT 1 FROM payroll__tax_policy p WHERE p.tenant_id = t.id AND p.effective_from <= DATE '2026-12-31' AND COALESCE(p.effective_to, DATE '9999-12-31') >= DATE '2026-01-01') \
+                 ORDER BY t.created_at",
+                &[],
+            )
+            .await?
+            .into_iter()
+            .map(|row| row.get::<_, String>(0))
+            .collect::<Vec<_>>()
+        };
+        let mut installed = 0;
+        for tenant_id in candidates {
+            match self
+                .ensure_default_vietnam_2026_tax_policy(&tenant_id)
+                .await
+            {
+                Ok(true) => installed += 1,
+                Ok(false) => {}
+                Err(error) => tracing::warn!(
+                    tenant = %tenant_id,
+                    error = %error,
+                    "Could not install the default Vietnam 2026 payroll tax policy"
+                ),
+            }
+        }
+        Ok(installed)
+    }
+
+    pub async fn ensure_default_vietnam_2026_contribution_policies(&self) -> R<usize> {
+        if !self.reg.modules.contains_key("payroll") || !self.reg.modules.contains_key("accounting")
+        {
+            return Ok(0);
+        }
+        let candidates = {
+            let conn = self.pool.get().await?;
+            conn.query(
+                "SELECT t.id FROM osp_tenants t \
+                 WHERE 'payroll' = ANY(t.modules) AND 'accounting' = ANY(t.modules) \
+                 AND EXISTS (SELECT 1 FROM accounting__account liability WHERE liability.tenant_id = t.id AND liability.code = '3383' AND liability.kind = 'liability') \
+                 AND EXISTS (SELECT 1 FROM accounting__account expense WHERE expense.tenant_id = t.id AND expense.code = '642' AND expense.kind = 'expense') \
+                 ORDER BY t.created_at",
+                &[],
+            )
+            .await?
+            .into_iter()
+            .map(|row| row.get::<_, String>(0))
+            .collect::<Vec<_>>()
+        };
+        let mut installed = 0;
+        for tenant_id in candidates {
+            match self
+                .ensure_default_vietnam_2026_contribution_policy(&tenant_id)
+                .await
+            {
+                Ok(count) => installed += count,
+                Err(error) => tracing::warn!(
+                    tenant = %tenant_id,
+                    error = %error,
+                    "Could not install default Vietnam 2026 payroll contribution policies"
+                ),
+            }
+        }
+        Ok(installed)
+    }
+
+    async fn ensure_default_vietnam_2026_contribution_policy(&self, tenant_id: &str) -> R<usize> {
+        let tenant = self.tenant(tenant_id).await?;
+        let mut conn = self.pool.get().await?;
+        let tx = Tx::begin(&mut conn, tenant_id, true).await?;
+        let Some(row) = tx
+            .query_opt(
+                "SELECT modules FROM osp_tenants WHERE id = $1 FOR UPDATE",
+                &[&tenant_id],
+            )
+            .await?
+        else {
+            tx.commit().await?;
+            return Ok(0);
+        };
+        let modules: Vec<String> = row.get(0);
+        if !modules.iter().any(|module| module == "payroll")
+            || !modules.iter().any(|module| module == "accounting")
+        {
+            tx.commit().await?;
+            return Ok(0);
+        }
+        let mut tenant = tenant.as_ref().clone();
+        tenant.modules = modules;
+        let seeded = self
+            .seed_default_vietnam_2026_contribution_policies(&tx, &tenant)
+            .await?;
+        tx.commit().await?;
+        if seeded > 0 {
+            self.invalidate(tenant_id);
+        }
+        Ok(seeded)
+    }
+
+    async fn ensure_default_vietnam_2026_tax_policy(&self, tenant_id: &str) -> R<bool> {
+        let tenant = self.tenant(tenant_id).await?;
+        let mut conn = self.pool.get().await?;
+        let tx = Tx::begin(&mut conn, tenant_id, true).await?;
+        let Some(row) = tx
+            .query_opt(
+                "SELECT modules FROM osp_tenants WHERE id = $1 FOR UPDATE",
+                &[&tenant_id],
+            )
+            .await?
+        else {
+            tx.commit().await?;
+            return Ok(false);
+        };
+        let modules: Vec<String> = row.get(0);
+        if !modules.iter().any(|module| module == "payroll")
+            || !modules.iter().any(|module| module == "accounting")
+        {
+            tx.commit().await?;
+            return Ok(false);
+        }
+        let mut tenant = tenant.as_ref().clone();
+        tenant.modules = modules;
+        let seeded = self
+            .seed_default_vietnam_2026_tax_policy(&tx, &tenant)
+            .await?;
+        tx.commit().await?;
+        if seeded {
+            self.invalidate(tenant_id);
+        }
+        Ok(seeded)
+    }
+
+    pub async fn ensure_vertical_bi_defaults(&self) -> R<usize> {
+        let candidates = {
+            let conn = self.pool.get().await?;
+            conn.query(
+                "SELECT id, vertical FROM osp_tenants WHERE vertical IS NOT NULL AND 'bi' = ANY(modules) ORDER BY created_at",
+                &[],
+            )
+            .await?
+            .into_iter()
+            .filter_map(|row| {
+                Some((row.get::<_, String>(0), row.get::<_, Option<String>>(1)?))
+            })
+            .collect::<Vec<_>>()
+        };
+        let mut installed = 0;
+        for (tenant_id, vertical_id) in candidates {
+            match self
+                .ensure_vertical_bi_default(&tenant_id, &vertical_id)
+                .await
+            {
+                Ok(true) => installed += 1,
+                Ok(false) => {}
+                Err(error) => tracing::warn!(
+                    vertical = %vertical_id,
+                    error = %error,
+                    "Could not install the default industry dashboard"
+                ),
+            }
+        }
+        Ok(installed)
+    }
+
+    async fn ensure_vertical_bi_default(&self, tenant_id: &str, vertical_id: &str) -> R<bool> {
+        let Some(vertical) = self.verticals.get(vertical_id) else {
+            return Ok(false);
+        };
+        let Some(definition) = vertical.default_bi.as_ref() else {
+            return Ok(false);
+        };
+        let tenant = self.tenant(tenant_id).await?;
+        let mut conn = self.pool.get().await?;
+        let tx = Tx::begin(&mut conn, tenant_id, true).await?;
+        let Some(row) = tx
+            .query_opt(
+                "SELECT vertical, modules, settings FROM osp_tenants WHERE id = $1 FOR UPDATE",
+                &[&tenant_id],
+            )
+            .await?
+        else {
+            tx.commit().await?;
+            return Ok(false);
+        };
+        let current_vertical: Option<String> = row.get(0);
+        let modules: Vec<String> = row.get(1);
+        let mut settings: Value = row.get(2);
+        let source_module = definition
+            .source
+            .split_once('.')
+            .map(|(module, _)| module)
+            .unwrap_or_default();
+        if current_vertical.as_deref() != Some(vertical_id)
+            || !modules.iter().any(|module| module == "bi")
+            || !modules.iter().any(|module| module == source_module)
+        {
+            tx.commit().await?;
+            return Ok(false);
+        }
+        let dashboard_version = settings
+            .get("industryDashboardVersion")
+            .and_then(Value::as_i64)
+            .unwrap_or_default();
+        let current_dashboard_id =
+            if let Some(current_id) = settings.get("industryDashboardId").and_then(Value::as_str) {
+                if tx
+                    .query_opt(
+                        "SELECT id FROM bi__dashboard WHERE tenant_id = $1 AND id::text = $2",
+                        &[&tenant_id, &current_id],
+                    )
+                    .await?
+                    .is_some()
+                {
+                    Some(current_id.to_owned())
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+        if current_dashboard_id.is_some() && dashboard_version >= VERTICAL_BI_DASHBOARD_VERSION {
+            tx.commit().await?;
+            return Ok(false);
+        }
+
+        let mut tenant = tenant.as_ref().clone();
+        tenant.modules = modules;
+        let existing_dashboard_id = if let Some(current_id) = current_dashboard_id {
+            Some(current_id)
+        } else if let Some(existing) = tx
+            .query_opt(
+                "SELECT id::text FROM bi__dashboard WHERE tenant_id = $1 AND lower(btrim(name)) = lower(btrim($2)) LIMIT 1",
+                &[&tenant_id, &definition.dashboard_name],
+            )
+            .await?
+        {
+            Some(existing.get::<_, String>(0))
+        } else {
+            None
+        };
+        let dashboard_id = if let Some(existing_id) = existing_dashboard_id {
+            if dashboard_version < VERTICAL_BI_DASHBOARD_VERSION {
+                self.append_vertical_bi_metrics(&tx, &tenant, definition, &existing_id)
+                    .await?;
+            }
+            existing_id
+        } else {
+            self.seed_vertical_bi(&tx, &tenant, vertical)
+                .await?
+                .ok_or_else(|| ApiError::internal("Default industry dashboard has no id"))?
+        };
+        let Some(settings) = settings.as_object_mut() else {
+            return Err(ApiError::internal("Tenant settings must be a JSON object"));
+        };
+        settings.insert("industryDashboardId".into(), json!(dashboard_id));
+        settings.insert(
+            "industryDashboardVersion".into(),
+            json!(VERTICAL_BI_DASHBOARD_VERSION),
+        );
+        tx.execute(
+            "UPDATE osp_tenants SET settings = $2 WHERE id = $1",
+            &[&tenant_id, &Value::Object(settings.clone())],
+        )
+        .await?;
+        tx.commit().await?;
+        self.invalidate(tenant_id);
+        Ok(true)
+    }
+
+    async fn append_vertical_bi_metrics(
+        &self,
+        tx: &Tx<'_>,
+        tenant: &Tenant,
+        definition: &crate::defs::VerticalBiDef,
+        dashboard_id: &str,
+    ) -> R<()> {
+        if definition.metrics.is_empty() {
+            return Ok(());
+        }
+        let row = tx
+            .query_opt(
+                "SELECT widgets FROM bi__dashboard WHERE tenant_id = $1 AND id::text = $2",
+                &[&tenant.id, &dashboard_id],
+            )
+            .await?
+            .ok_or_else(|| {
+                ApiError::not_found(format!("Không tìm thấy dashboard ngành {dashboard_id}"))
+            })?;
+        let widget_value: Value = row.get(0);
+        let mut widgets = if widget_value.is_null() {
+            Vec::new()
+        } else {
+            widget_value
+                .as_array()
+                .cloned()
+                .ok_or_else(|| ApiError::internal("Dashboard widgets must be a JSON array"))?
+        };
+        let mut widget_kpis = widgets
+            .iter()
+            .filter_map(|widget| widget.get("kpi").and_then(Value::as_str))
+            .map(str::to_owned)
+            .collect::<HashSet<_>>();
+        let mut changed = false;
+        let report_entity = self.ent(tenant, "bi.report")?;
+        let kpi_entity = self.ent(tenant, "bi.kpi")?;
+        for metric in &definition.metrics {
+            let kpi_id = if let Some(existing) = tx
+                .query_opt(
+                    "SELECT id::text FROM bi__kpi WHERE tenant_id = $1 AND lower(btrim(name)) = lower(btrim($2)) LIMIT 1",
+                    &[&tenant.id, &metric.name],
+                )
+                .await?
+            {
+                existing.get::<_, String>(0)
+            } else {
+                let report = self
+                    .create_in(
+                        tx,
+                        &Actor::System,
+                        tenant,
+                        &report_entity,
+                        json!({
+                            "name": format!("{} · Nguồn KPI", metric.name),
+                            "query": {
+                                "source": metric.source,
+                                "aggregate": { "operation": metric.operation, "field": metric.field },
+                                "filters": metric.filters,
+                                "limit": 1
+                            }
+                        })
+                        .as_object()
+                        .cloned()
+                        .unwrap_or_default(),
+                        &super::Opts::silent_top(),
+                    )
+                    .await?;
+                self.create_in(
+                    tx,
+                    &Actor::System,
+                    tenant,
+                    &kpi_entity,
+                    json!({
+                        "name": metric.name,
+                        "report": report.get("id").and_then(Value::as_str).unwrap_or_default()
+                    })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                    &super::Opts::silent_top(),
+                )
+                .await?
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| ApiError::internal("Default industry KPI has no id"))?
+            };
+            if widget_kpis.insert(kpi_id.clone()) {
+                widgets.push(json!({ "type": "kpi", "kpi": kpi_id }));
+                changed = true;
+            }
+        }
+        if changed {
+            tx.execute(
+                "UPDATE bi__dashboard SET widgets = $3 WHERE tenant_id = $1 AND id::text = $2",
+                &[&tenant.id, &dashboard_id, &json!(widgets)],
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     pub async fn list_tenants(&self) -> R<Vec<Value>> {
@@ -267,6 +1141,22 @@ impl Kernel {
             if !seeds.is_empty() {
                 self.apply_seeds(&tx, &next, mid, seeds).await?;
             }
+        }
+        if added.iter().any(|module| module == "accounting") {
+            let standard = t.setting_str("accountingStandard").unwrap_or("tt99_2025");
+            self.seed_accounting_chart_template(&tx, &next, standard)
+                .await?;
+        }
+        if next.has_module("payroll")
+            && next.has_module("accounting")
+            && added
+                .iter()
+                .any(|module| module == "payroll" || module == "accounting")
+        {
+            self.seed_default_vietnam_2026_tax_policy(&tx, &next)
+                .await?;
+            self.seed_default_vietnam_2026_contribution_policies(&tx, &next)
+                .await?;
         }
         self.audit_raw(
             &tx,
@@ -366,6 +1256,28 @@ impl Kernel {
     }
 
     pub async fn update_settings(&self, t: &Tenant, patch: &Value) -> R<Value> {
+        if let Some(value) = patch.get("einvoiceProvider") {
+            if !t.has_module("einvoice") {
+                return Err(ApiError::new(
+                    404,
+                    "MODULE_DISABLED",
+                    "Module einvoice chưa được bật cho doanh nghiệp này",
+                ));
+            }
+            let selected = value
+                .as_str()
+                .filter(|code| !code.trim().is_empty())
+                .map(str::trim);
+            if (value.is_null() || selected.is_some())
+                && !crate::modules::einvoice::provider_is_ready_for_tenant(&t.id, selected)?
+            {
+                return Err(ApiError::new(
+                    422,
+                    "EINVOICE_PROVIDER_UNAVAILABLE",
+                    "Nhà cung cấp hóa đơn chưa được đăng ký hoặc chưa có cấu hình tài khoản cho doanh nghiệp này",
+                ));
+            }
+        }
         let mut conn = self.pool.get().await?;
         let tx = Tx::begin(&mut conn, &t.id, true).await?;
         let mut settings = tx

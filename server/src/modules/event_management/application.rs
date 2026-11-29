@@ -46,21 +46,39 @@ pub async fn prepare_document(
         if let Some(tax) = tax {
             let Some(row) = tx
                 .query_opt(
-                    "SELECT name, rate::text FROM master_data__tax WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                    "SELECT name, rate::text, valid_from::text, valid_until::text, vat_return_category FROM master_data__tax WHERE tenant_id = $1 AND id = $2 FOR SHARE",
                     &[&tenant.id, &tax],
                 )
                 .await?
             else {
                 return Ok(vec!["Không tìm thấy thuế vé trong doanh nghiệp".into()]);
             };
-            document.insert("ticket_tax_name".into(), Value::String(row.get(0)));
+            let name: String = row.get(0);
+            let effective_date = crate::modules::master_data::effective_tax_date(tenant, document);
+            let valid_from: Option<String> = row.get(2);
+            let valid_until: Option<String> = row.get(3);
+            if let Some(message) = crate::modules::master_data::tax_validity_message(
+                &name,
+                valid_from.as_deref(),
+                valid_until.as_deref(),
+                &effective_date,
+            ) {
+                return Ok(vec![message]);
+            }
+            document.insert("ticket_tax_name".into(), Value::String(name));
             document.insert(
                 "ticket_tax_rate".into(),
                 decimal_json(decimal_column(&row, 1, "tax rate")?)?,
             );
+            if let Some(category) = row.get::<_, Option<String>>(4) {
+                document.insert("ticket_tax_category".into(), Value::String(category));
+            } else {
+                document.remove("ticket_tax_category");
+            }
         } else {
             document.insert("ticket_tax_name".into(), Value::String("No tax".into()));
             document.insert("ticket_tax_rate".into(), Value::from(0));
+            document.remove("ticket_tax_category");
         }
         return Ok(Vec::new());
     }
@@ -83,7 +101,7 @@ pub async fn prepare_document(
     };
     let Some(row) = tx
         .query_opt(
-            "SELECT ticket_price::text, COALESCE(ticket_tax_rate, 0)::text, COALESCE(ticket_tax_name, 'No tax'), COALESCE(reservation_minutes, 15)::int FROM events__event WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+            "SELECT ticket_price::text, COALESCE(ticket_tax_rate, 0)::text, COALESCE(ticket_tax_name, 'No tax'), COALESCE(reservation_minutes, 15)::int, ticket_tax, ticket_tax_category FROM events__event WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
             &[&tenant.id, &event],
         )
         .await?
@@ -91,8 +109,34 @@ pub async fn prepare_document(
         return Ok(vec!["Sự kiện không tồn tại trong doanh nghiệp".into()]);
     };
     let price = decimal_column(&row, 0, "ticket price")?;
-    let tax_rate = decimal_column(&row, 1, "ticket tax rate")?;
-    let tax_name: String = row.get(2);
+    let mut tax_rate = decimal_column(&row, 1, "ticket tax rate")?;
+    let mut tax_name: String = row.get(2);
+    let mut vat_return_category: Option<String> = row.get(5);
+    if let Some(tax_id) = row.get::<_, Option<Uuid>>(4) {
+        let Some(tax) = tx
+            .query_opt(
+                "SELECT name, rate::text, valid_from::text, valid_until::text, vat_return_category FROM master_data__tax WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                &[&tenant.id, &tax_id],
+            )
+            .await?
+        else {
+            return Ok(vec!["Không tìm thấy thuế vé trong doanh nghiệp".into()]);
+        };
+        tax_name = tax.get(0);
+        let valid_from: Option<String> = tax.get(2);
+        let valid_until: Option<String> = tax.get(3);
+        let effective_date = crate::modules::master_data::effective_tax_date(tenant, document);
+        if let Some(message) = crate::modules::master_data::tax_validity_message(
+            &tax_name,
+            valid_from.as_deref(),
+            valid_until.as_deref(),
+            &effective_date,
+        ) {
+            return Ok(vec![message]);
+        }
+        tax_rate = decimal_column(&tax, 1, "ticket tax rate")?;
+        vat_return_category = tax.get(4);
+    }
     let reservation_minutes: i32 = row.get(3);
     let tax_fraction = tax_rate.checked_div(Decimal::from(100)).ok_or_else(|| {
         crate::error::ApiError::validation(
@@ -124,6 +168,11 @@ pub async fn prepare_document(
     document.insert("price".into(), decimal_json(price)?);
     document.insert("tax_rate".into(), decimal_json(tax_rate)?);
     document.insert("tax_name".into(), Value::String(tax_name));
+    if let Some(category) = vat_return_category {
+        document.insert("vat_return_category".into(), Value::String(category));
+    } else {
+        document.remove("vat_return_category");
+    }
     document.insert("net_amount".into(), decimal_json(net_amount)?);
     document.insert("tax_amount".into(), decimal_json(tax_amount)?);
     if !document.contains_key("id") {

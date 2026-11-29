@@ -144,7 +144,7 @@ pub async fn handle_source_document_event(
             data.insert("payment_date".into(), payment_date.clone());
         }
         if event_type == "events.ticket.sold" {
-            for field in ["tax_rate", "tax_name", "tax_amount"] {
+            for field in ["tax_rate", "tax_name", "vat_return_category", "tax_amount"] {
                 if let Some(value) = event.get(field).filter(|value| !value.is_null()) {
                     data.insert(field.into(), value.clone());
                 }

@@ -110,6 +110,7 @@ impl Ctx {
             .create_tenant(CreateTenant {
                 name: "Test Co".into(),
                 vertical: vertical.map(String::from),
+                accounting_standard: None,
                 modules: modules.iter().map(|s| s.to_string()).collect(),
                 admin: None,
                 require_email_verification: false,
@@ -1383,6 +1384,7 @@ async fn run(k: Arc<Kernel>, url: String, defs: PathBuf) {
             .create_tenant(CreateTenant {
                 name: "Auth".into(),
                 vertical: None,
+                accounting_standard: None,
                 modules: vec!["crm".into()],
                 admin: Some(AdminInput {
                     name: None,

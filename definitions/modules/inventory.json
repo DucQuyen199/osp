@@ -404,7 +404,14 @@
   }
  ],
  "rules": [],
- "seeds": [],
+ "seeds": [
+  {
+   "entity": "warehouse",
+   "data": {
+    "name": "Kho chính"
+   }
+  }
+ ],
  "publishes": [],
  "jobs": []
 }

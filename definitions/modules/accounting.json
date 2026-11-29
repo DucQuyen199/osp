@@ -795,6 +795,12 @@
      "system": true
     },
     {
+     "name": "vat_return_category",
+     "type": "string",
+     "required": false,
+     "system": true
+    },
+    {
      "name": "tax_amount",
      "type": "money",
      "required": false,
@@ -1041,145 +1047,9 @@
   {
    "entity": "account",
    "data": {
-    "code": "138",
-    "name": "Phải thu cho vay",
-    "kind": "asset"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "515",
-    "name": "Doanh thu hoạt động tài chính - lãi cho vay",
-    "kind": "revenue"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "111",
-    "name": "Tiền mặt",
-    "kind": "asset"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "112",
-    "name": "Tiền gửi ngân hàng",
-    "kind": "asset"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "131",
-    "name": "Phải thu của khách hàng",
-    "kind": "asset"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "154",
-    "name": "Chi phí sản xuất, kinh doanh dở dang",
-    "kind": "asset"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "156",
-    "name": "Hàng hóa",
-    "kind": "asset"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "211",
-    "name": "Tài sản cố định hữu hình",
-    "kind": "asset"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "214",
-    "name": "Hao mòn tài sản cố định",
-    "kind": "asset"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "331",
-    "name": "Phải trả cho người bán",
-    "kind": "liability"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
     "code": "GRNI",
     "name": "Hàng đã nhận chưa có hóa đơn",
     "kind": "liability"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "3331",
-    "name": "Thuế giá trị gia tăng phải nộp",
-    "kind": "liability"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "334",
-    "name": "Phải trả người lao động",
-    "kind": "liability"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "411",
-    "name": "Vốn chủ sở hữu",
-    "kind": "equity"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "511",
-    "name": "Doanh thu bán hàng và cung cấp dịch vụ",
-    "kind": "revenue"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "711",
-    "name": "Thu nhập khác - tài trợ và quyên góp",
-    "kind": "revenue"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "632",
-    "name": "Giá vốn hàng bán",
-    "kind": "expense"
-   }
-  },
-  {
-   "entity": "account",
-   "data": {
-    "code": "642",
-    "name": "Chi phí quản lý doanh nghiệp",
-    "kind": "expense"
    }
   }
  ],

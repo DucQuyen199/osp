@@ -75,6 +75,7 @@ async fn prepare_document_with_lock(
     } else {
         Vec::new()
     };
+    let effective_tax_date = crate::modules::master_data::effective_tax_date(tenant, document);
     let Some(lines) = document.get_mut("lines").and_then(Value::as_array_mut) else {
         return Ok(Vec::new());
     };
@@ -96,6 +97,7 @@ async fn prepare_document_with_lock(
             "net_amount",
             "tax_rate",
             "tax_name",
+            "vat_return_category",
             "tax_amount",
             "line_total",
             "voucher_discount_amount",
@@ -354,10 +356,14 @@ async fn prepare_document_with_lock(
                 if let Some(name) = source.get("tax_name") {
                     line_map.insert("tax_name".into(), name.clone());
                 }
+                if let Some(category) = source.get("vat_return_category") {
+                    line_map.insert("vat_return_category".into(), category.clone());
+                }
             } else {
                 line_map.remove("tax");
                 line_map.remove("tax_rate");
                 line_map.remove("tax_name");
+                line_map.remove("vat_return_category");
             }
         } else if !line_map.contains_key("discount_pct") {
             line_map.insert("discount_pct".into(), json!(0));
@@ -367,7 +373,7 @@ async fn prepare_document_with_lock(
                 line_map.insert("tax".into(), json!(default_tax));
             }
         }
-        let (tax_rate, tax_name) = if entity == "sales_return" {
+        let (tax_rate, tax_name, vat_return_category) = if entity == "sales_return" {
             (
                 line_map
                     .get("tax_rate")
@@ -375,6 +381,10 @@ async fn prepare_document_with_lock(
                     .unwrap_or_default(),
                 line_map
                     .get("tax_name")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                line_map
+                    .get("vat_return_category")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
             )
@@ -387,7 +397,7 @@ async fn prepare_document_with_lock(
                 continue;
             };
             let tax = tx.query_opt(
-                &format!("SELECT name, rate::text FROM master_data__tax WHERE tenant_id = $1 AND id = $2{lock}"),
+                &format!("SELECT name, rate::text, valid_from::text, valid_until::text, vat_return_category FROM master_data__tax WHERE tenant_id = $1 AND id = $2{lock}"),
                 &[&tenant.id, &tax_id],
             ).await?;
             let Some(tax) = tax else {
@@ -398,7 +408,19 @@ async fn prepare_document_with_lock(
                 continue;
             };
             let name: String = tax.get(0);
+            let valid_from: Option<String> = tax.get(2);
+            let valid_until: Option<String> = tax.get(3);
+            if let Some(message) = crate::modules::master_data::tax_validity_message(
+                &name,
+                valid_from.as_deref(),
+                valid_until.as_deref(),
+                &effective_tax_date,
+            ) {
+                errors.push(format!("Tax on line {}: {message}", index + 1));
+                continue;
+            }
             let rate_text: String = tax.get(1);
+            let category: Option<String> = tax.get(4);
             let Some(rate) = money::decimal_str(&rate_text) else {
                 errors.push(format!(
                     "Tax rate on line {} is not a valid decimal number",
@@ -413,10 +435,11 @@ async fn prepare_document_with_lock(
                 ));
                 continue;
             }
-            (rate, Some(name))
+            (rate, Some(name), category)
         } else {
             line_map.remove("tax");
-            (Decimal::ZERO, None)
+            line_map.remove("vat_return_category");
+            (Decimal::ZERO, None, None)
         };
         if matches!(entity, "quotation" | "sales_order")
             && line_map.get("price").and_then(money::decimal).is_none()
@@ -453,6 +476,9 @@ async fn prepare_document_with_lock(
         }
         if let Some(name) = tax_name {
             line_map.insert("tax_name".into(), json!(name));
+        }
+        if let Some(category) = vat_return_category {
+            line_map.insert("vat_return_category".into(), json!(category));
         }
     }
     if errors.is_empty() {

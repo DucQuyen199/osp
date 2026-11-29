@@ -709,6 +709,13 @@ async fn route(st: &Arc<AppState>, req: Request, ip: &str) -> R<Reply> {
                     "Việc tạo doanh nghiệp mới đang bị tắt",
                 ));
             }
+            if !crate::modules::communication::email_transport_configured() {
+                return Err(ApiError::new(
+                    503,
+                    "EMAIL_TRANSPORT_NOT_CONFIGURED",
+                    "Không thể tạo doanh nghiệp: hãy cấu hình SMTP hoặc OSP_COMM_EMAIL_ENDPOINT để gửi email xác minh trước",
+                ));
+            }
             if !st.create_limiter.take(ip) {
                 return Err(ApiError::new(
                     429,
@@ -752,6 +759,10 @@ async fn route(st: &Arc<AppState>, req: Request, ip: &str) -> R<Reply> {
                 .create_tenant(CreateTenant {
                     name,
                     vertical: b.get("vertical").and_then(|v| v.as_str()).map(String::from),
+                    accounting_standard: b
+                        .get("accountingStandard")
+                        .and_then(|value| value.as_str())
+                        .map(String::from),
                     modules,
                     admin,
                     require_email_verification: true,
@@ -947,6 +958,7 @@ async fn route(st: &Arc<AppState>, req: Request, ip: &str) -> R<Reply> {
                         vname.map(|n| format!(" · {n}")).unwrap_or_default()
                     ),
                     vertical,
+                    accounting_standard: None,
                     modules: vec![],
                     admin: Some(AdminInput {
                         name: Some("Quản trị demo".into()),
@@ -2300,6 +2312,19 @@ async fn route(st: &Arc<AppState>, req: Request, ip: &str) -> R<Reply> {
             admin("tenant.admin")?;
             return json_ok(json!({ "processed": k.run_jobs(&t).await? }));
         }
+        (&Method::GET, ["einvoice", "providers"]) => {
+            admin("tenant.admin")?;
+            if !t.has_module("einvoice") {
+                return Err(ApiError::new(
+                    404,
+                    "MODULE_DISABLED",
+                    "Module einvoice chưa được bật cho doanh nghiệp này",
+                ));
+            }
+            return json_ok(crate::modules::einvoice::provider_catalog_for_tenant(
+                &t.id,
+            )?);
+        }
         (&Method::PATCH, ["settings"]) => {
             admin("tenant.admin")?;
             return json_ok(k.update_settings(&t, &parse_json(&bytes)?).await?);
@@ -2642,6 +2667,75 @@ async fn route(st: &Arc<AppState>, req: Request, ip: &str) -> R<Reply> {
                 return Ok(Reply::Json(201, created));
             }
             (&Method::GET, [id]) => return json_ok(k.get(&actor, &t, &q, id).await?),
+            (&Method::PATCH, [id, "replace"]) if q == "einvoice.einvoice" => {
+                let body = json_obj(&bytes)?;
+                let reason = body
+                    .get("correction_reason")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default();
+                let request_payload = body.get("request_payload").cloned();
+                if body.len() != 2
+                    || !body.contains_key("correction_reason")
+                    || request_payload.is_none()
+                    || !(5..=255).contains(&reason.chars().count())
+                {
+                    return Err(ApiError::validation(
+                        "einvoice.einvoice.replace",
+                        vec!["Send only a complete request_payload and a correction_reason from 5 to 255 characters".into()],
+                    ));
+                }
+                return json_ok(
+                    crate::modules::einvoice::update_replacement(
+                        &k,
+                        &actor,
+                        &t,
+                        id,
+                        request_payload.unwrap_or_default(),
+                        reason,
+                    )
+                    .await?,
+                );
+            }
+            (&Method::PATCH, [id, "adjust"]) if q == "einvoice.einvoice" => {
+                let body = json_obj(&bytes)?;
+                let reason = body
+                    .get("correction_reason")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default();
+                let adjustment_type = body
+                    .get("adjustment_type")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let request_payload = body.get("request_payload").cloned();
+                if body.len() != 3
+                    || !body.contains_key("correction_reason")
+                    || !matches!(
+                        adjustment_type,
+                        "increase" | "decrease" | "combined" | "info"
+                    )
+                    || request_payload.is_none()
+                    || !(5..=255).contains(&reason.chars().count())
+                {
+                    return Err(ApiError::validation(
+                        "einvoice.einvoice.adjust",
+                        vec!["Send only adjustment_type, request_payload, and a correction_reason from 5 to 255 characters".into()],
+                    ));
+                }
+                return json_ok(
+                    crate::modules::einvoice::update_adjustment(
+                        &k,
+                        &actor,
+                        &t,
+                        id,
+                        request_payload.unwrap_or_default(),
+                        adjustment_type,
+                        reason,
+                    )
+                    .await?,
+                );
+            }
             (&Method::PATCH, [id]) => {
                 return json_ok(k.update(&actor, &t, &q, id, json_obj(&bytes)?).await?);
             }
@@ -2992,6 +3086,84 @@ async fn route(st: &Arc<AppState>, req: Request, ip: &str) -> R<Reply> {
                     body.insert("cancellation_reason".into(), serde_json::json!(reason));
                     return json_ok(k.update_and_act(&actor, &t, &q, id, action, body).await?);
                 }
+                if q == "einvoice.einvoice" && *action == "replace" {
+                    let body = json_obj(&bytes)?;
+                    let reason = body
+                        .get("correction_reason")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::trim)
+                        .unwrap_or_default();
+                    let request_payload = body.get("request_payload").cloned();
+                    if body.len() != 2
+                        || !body.contains_key("correction_reason")
+                        || request_payload.is_none()
+                        || !(5..=255).contains(&reason.chars().count())
+                    {
+                        return Err(ApiError::validation(
+                            "einvoice.einvoice.replace",
+                            vec!["Send only a complete request_payload and a correction_reason from 5 to 255 characters".into()],
+                        ));
+                    }
+                    return json_ok(
+                        crate::modules::einvoice::request_replacement(
+                            &k,
+                            &actor,
+                            &t,
+                            id,
+                            request_payload.unwrap_or_default(),
+                            reason,
+                        )
+                        .await?,
+                    );
+                }
+                if q == "einvoice.einvoice" && *action == "adjust" {
+                    let body = json_obj(&bytes)?;
+                    let reason = body
+                        .get("correction_reason")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .unwrap_or_default();
+                    let adjustment_type = body
+                        .get("adjustment_type")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    let request_payload = body.get("request_payload").cloned();
+                    if body.len() != 3
+                        || !body.contains_key("correction_reason")
+                        || !matches!(
+                            adjustment_type,
+                            "increase" | "decrease" | "combined" | "info"
+                        )
+                        || request_payload.is_none()
+                        || !(5..=255).contains(&reason.chars().count())
+                    {
+                        return Err(ApiError::validation(
+                            "einvoice.einvoice.adjust",
+                            vec!["Send only adjustment_type, request_payload, and a correction_reason from 5 to 255 characters".into()],
+                        ));
+                    }
+                    let key = idempotency_key(&parts.headers)?.ok_or_else(|| {
+                        ApiError::new(
+                            400,
+                            "BAD_IDEMPOTENCY_KEY",
+                            "Cần gửi Idempotency-Key cho yêu cầu điều chỉnh hóa đơn",
+                        )
+                    })?;
+                    return Ok(Reply::Json(
+                        201,
+                        crate::modules::einvoice::request_adjustment(
+                            &k,
+                            &actor,
+                            &t,
+                            id,
+                            request_payload.unwrap_or_default(),
+                            adjustment_type,
+                            reason,
+                            &key,
+                        )
+                        .await?,
+                    ));
+                }
                 if q == "pos.pos_session" && *action == "closed" {
                     let body = json_obj(&bytes)?;
                     let valid_cash = body
@@ -3224,8 +3396,8 @@ fn catalog(st: &AppState) -> Value {
         .into_iter()
         .map(|v| {
             let installed: Vec<String> = v.modules.iter().filter(|m| k.reg.modules.contains_key(*m)).cloned().collect();
-            json!({ "id": v.id, "name": v.name, "description": v.description, "modules": k.reg.closure(&installed).unwrap_or_default(), "summaryEntities": v.summary_entities, "setupEntities": v.setup_entities, "kpis": v.kpis })
+            json!({ "id": v.id, "name": v.name, "description": v.description, "modules": k.reg.closure(&installed).unwrap_or_default(), "industryModules": v.modules, "summaryEntities": v.summary_entities, "setupEntities": v.setup_entities, "kpis": v.kpis, "startRoute": v.start_route })
         })
         .collect();
-    json!({ "demo": st.cfg.demo, "signup": st.cfg.signup, "oidc": crate::kernel::auth::oidc::enabled(), "modules": modules, "verticals": verticals })
+    json!({ "demo": st.cfg.demo, "signup": st.cfg.signup, "emailTransportConfigured": crate::modules::communication::email_transport_configured(), "oidc": crate::kernel::auth::oidc::enabled(), "modules": modules, "verticals": verticals })
 }

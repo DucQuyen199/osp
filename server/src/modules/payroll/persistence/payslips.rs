@@ -62,8 +62,10 @@ pub(super) async fn validate_created(
                            COALESCE(e.dependent_count, 0)::text, COALESCE(overtime.hours, 0)::text, \
                            COALESCE(overtime.weighted_hours, 0)::text, \
                            COALESCE(e.contribution_exempt, false), \
+                           e.contribution_region::text, COALESCE(e.unemployment_insurance_exempt, false), \
                            COALESCE(e.work_weekdays, ($4::text)::jsonb)::text, \
-                           COALESCE(e.standard_hours_per_day::numeric, ($5::text)::numeric)::text \
+                           COALESCE(e.standard_hours_per_day::numeric, ($5::text)::numeric)::text, \
+                           COALESCE(adjustment.insuranceable_additions, 0)::text \
                          FROM hrm__employee e LEFT JOIN LATERAL (SELECT sr.id, sr.base_salary FROM hrm__salary_revision sr \
                            WHERE sr.tenant_id = e.tenant_id AND sr.employee = e.id AND sr.status = 'approved' \
                              AND sr.effective_from <= to_date($3 || '-01', 'YYYY-MM-DD') \
@@ -71,7 +73,8 @@ pub(super) async fn validate_created(
                          LEFT JOIN LATERAL (SELECT \
                            COALESCE(sum(pa.amount) FILTER (WHERE pa.kind = 'addition'), 0)::numeric AS additions, \
                            COALESCE(sum(pa.amount) FILTER (WHERE pa.kind = 'addition' AND COALESCE(pa.taxable, true)), 0)::numeric AS taxable_additions, \
-                           COALESCE(sum(pa.amount) FILTER (WHERE pa.kind = 'deduction'), 0)::numeric AS deductions \
+                           COALESCE(sum(pa.amount) FILTER (WHERE pa.kind = 'deduction'), 0)::numeric AS deductions, \
+                           COALESCE(sum(pa.amount) FILTER (WHERE pa.kind = 'addition' AND COALESCE(pa.insuranceable, false)), 0)::numeric AS insuranceable_additions \
                            FROM payroll__payroll_adjustment pa WHERE pa.tenant_id = e.tenant_id \
                              AND pa.employee = e.id AND pa.period = $3 AND pa.status = 'approved') adjustment ON TRUE \
                          LEFT JOIN LATERAL (SELECT COALESCE(sum(oe.hours), 0)::numeric AS hours, \
@@ -89,11 +92,11 @@ pub(super) async fn validate_created(
         };
         let employee_work_weekdays_json = employee_row
             .as_ref()
-            .map(|row| row.get::<_, String>(11))
+            .map(|row| row.get::<_, String>(13))
             .unwrap_or_else(|| working_weekdays_json.clone());
         let employee_hours_per_day = employee_row
             .as_ref()
-            .map(|row| decimal_column(row, 12, "employee standard hours per day"))
+            .map(|row| decimal_column(row, 14, "employee standard hours per day"))
             .transpose()?
             .unwrap_or(hours_per_day);
         let (expected_paid_days, expected_working_days) = if let Some(first_day) = period
@@ -141,6 +144,14 @@ pub(super) async fn validate_created(
             let expected_overtime_hours = decimal_column(&row, 8, "approved overtime hours")?;
             let overtime_weighted_hours = decimal_column(&row, 9, "weighted overtime hours")?;
             let contribution_exempt: bool = row.get(10);
+            let contribution_region: Option<String> = row.get(11);
+            let unemployment_insurance_exempt: bool = row.get(12);
+            let expected_insuranceable_additions =
+                decimal_column(&row, 15, "insuranceable additions")?;
+            let expected_contribution_salary_basis = expected_salary
+                .checked_add(expected_insuranceable_additions)
+                .map(money::round_money)
+                .ok_or_else(payroll_amount_error)?;
             let expected_work_weekdays: Value = serde_json::from_str(&employee_work_weekdays_json)
                 .map_err(|_| {
                     crate::error::ApiError::validation(
@@ -199,8 +210,22 @@ pub(super) async fn validate_created(
                     NaiveDate::parse_from_str(&format!("{period}-01"), "%Y-%m-%d")
             {
                 let policy = load_tax_policy(tx, tenant, first_day).await?;
+                if policy.is_none() && tax_residency != "exempt" {
+                    errors.push(format!(
+                        "No approved income tax policy covers payroll period {}; configure a policy or mark this employee tax-exempt",
+                        period
+                    ));
+                }
                 let gross = decimal_field(document, "gross").unwrap_or(Decimal::ZERO);
-                let contribution_policy = load_contribution_policy(tx, tenant, first_day).await?;
+                let contribution_policy =
+                    load_contribution_policy(tx, tenant, first_day, contribution_region.as_deref())
+                        .await?;
+                if contribution_policy.is_none() && !contribution_exempt {
+                    errors.push(format!(
+                        "Không có chính sách đóng bảo hiểm đã duyệt cho vùng {}; hãy chọn vùng trên hồ sơ nhân viên hoặc cấu hình chính sách",
+                        contribution_region.as_deref().unwrap_or("chưa chọn")
+                    ));
+                }
                 let paid_days = decimal_field(document, "paid_days").unwrap_or(Decimal::ZERO);
                 let payslip_working_days =
                     decimal_field(document, "working_days").unwrap_or(Decimal::ZERO);
@@ -219,33 +244,35 @@ pub(super) async fn validate_created(
                 } else {
                     Decimal::ZERO
                 };
-                let (
-                    expected_contribution_base,
-                    expected_employee_contribution,
-                    expected_employer_contribution,
-                ) = if let Some(contribution_policy) = &contribution_policy {
-                    calculate_contributions(
-                        contribution_policy,
-                        contribution_exempt,
-                        base_gross,
-                        gross,
-                    )?
-                } else {
-                    (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO)
-                };
+                let contribution_calculation =
+                    if let Some(contribution_policy) = &contribution_policy {
+                        calculate_contributions(
+                            contribution_policy,
+                            contribution_exempt,
+                            unemployment_insurance_exempt,
+                            expected_contribution_salary_basis,
+                            gross,
+                        )?
+                    } else {
+                        ContributionCalculation {
+                            contribution_base: Decimal::ZERO,
+                            employee_amount: Decimal::ZERO,
+                            employer_amount: Decimal::ZERO,
+                            deductible_employee_amount: Decimal::ZERO,
+                            breakdown: Value::Array(Vec::new()),
+                        }
+                    };
+                let expected_contribution_base = contribution_calculation.contribution_base;
+                let expected_employee_contribution = contribution_calculation.employee_amount;
+                let expected_employer_contribution = contribution_calculation.employer_amount;
                 let contribution_policy_id = contribution_policy.as_ref().map(|p| p.id);
                 let mut taxable_gross = base_gross
                     .checked_add(expected_taxable_additions)
                     .and_then(|amount| amount.checked_add(expected_overtime_pay))
                     .ok_or_else(payroll_amount_error)?;
-                if contribution_policy
-                    .as_ref()
-                    .is_some_and(|policy| policy.employee_deductible_for_tax)
-                {
-                    taxable_gross = taxable_gross
-                        .checked_sub(expected_employee_contribution)
-                        .ok_or_else(payroll_amount_error)?;
-                }
+                taxable_gross = taxable_gross
+                    .checked_sub(contribution_calculation.deductible_employee_amount)
+                    .ok_or_else(payroll_amount_error)?;
                 taxable_gross = taxable_gross.max(Decimal::ZERO);
                 let (expected_taxable_income, expected_income_tax, policy_id) =
                     if let Some(policy) = &policy {
@@ -290,6 +317,11 @@ pub(super) async fn validate_created(
                     .and_then(|id| Uuid::parse_str(id).ok());
                 let captured_contribution_base =
                     decimal_field(document, "contribution_base").unwrap_or(Decimal::ZERO);
+                let captured_contribution_salary_basis =
+                    decimal_field(document, "contribution_salary_basis").unwrap_or(Decimal::ZERO);
+                let captured_contribution_region =
+                    document.get("contribution_region").and_then(Value::as_str);
+                let captured_contribution_breakdown = document.get("contribution_breakdown");
                 let captured_employee_contribution =
                     decimal_field(document, "employee_contribution").unwrap_or(Decimal::ZERO);
                 let captured_employer_contribution =
@@ -303,9 +335,16 @@ pub(super) async fn validate_created(
                 let tolerance = Decimal::new(5, 3);
                 if captured_policy != policy_id
                     || captured_contribution_policy != contribution_policy_id
+                    || captured_contribution_region != contribution_region.as_deref()
+                    || captured_contribution_breakdown != Some(&contribution_calculation.breakdown)
                     || !money::within_tolerance(
                         captured_contribution_base,
                         expected_contribution_base,
+                        tolerance,
+                    )
+                    || !money::within_tolerance(
+                        captured_contribution_salary_basis,
+                        expected_contribution_salary_basis,
                         tolerance,
                     )
                     || !money::within_tolerance(

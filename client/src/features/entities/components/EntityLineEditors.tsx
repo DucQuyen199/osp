@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, tenantPath } from '../../../lib/api.ts';
 import { fmtMoney, uiText } from '../../../lib/i18n.ts';
+import { taxOptionLabel } from '../../../lib/tax.ts';
 import { can, fieldLabelOf, loadRefs } from '../../../lib/state.ts';
 import type { DecimalLike, RecordRow } from '../../../types/erp.ts';
 
@@ -111,7 +112,7 @@ export function FieldLines({ qname, value, onChange, priceList, salesOrder, purc
           <select className="select" aria-label={`${uiText('Thuế')} ${uiText('dòng')} ${index + 1}`} value={row.tax || ''}
             onChange={(event) => update(index, { tax: event.target.value || undefined })}>
             <option value="">{uiText('Không thuế')}</option>
-            {[...taxes.values()].map((tax) => <option key={tax.id} value={tax.id}>{tax.name} ({Number(tax.rate) || 0}%)</option>)}
+            {[...taxes.values()].map((tax) => <option key={tax.id} value={tax.id}>{taxOptionLabel(tax)}</option>)}
           </select>
         </>}
         {lotEnabled && <select className="select" aria-label={`${uiText('Lô hàng')} ${uiText('dòng')} ${index + 1}`} value={row.lot || ''}

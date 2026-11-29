@@ -112,7 +112,6 @@ pub(super) async fn calculate_from_attendance(
     )
     .await?;
     let tax_policy = load_tax_policy(tx, tenant, first_day).await?;
-    let contribution_policy = load_contribution_policy(tx, tenant, first_day).await?;
 
     // HRM attendance writes, leave approvals, and termination take row locks;
     // payroll locks the full roster before taking the employment snapshot.
@@ -129,11 +128,13 @@ pub(super) async fn calculate_from_attendance(
                  COALESCE(adjustment.additions, 0) AS additions, \
                  COALESCE(adjustment.taxable_additions, 0) AS taxable_additions, \
                  COALESCE(adjustment.deductions, 0) AS deductions, \
+                 COALESCE(adjustment.insuranceable_additions, 0) AS insuranceable_additions, \
                  COALESCE(overtime.hours, 0)::numeric AS overtime_hours, \
                  COALESCE(overtime.weighted_hours, 0)::numeric AS overtime_weighted_hours, \
                  COALESCE(e.tax_residency, 'resident')::text AS tax_residency, \
                  COALESCE(e.dependent_count, 0)::numeric AS dependent_count, \
                  COALESCE(e.contribution_exempt, false) AS contribution_exempt, \
+                 e.contribution_region, COALESCE(e.unemployment_insurance_exempt, false) AS unemployment_insurance_exempt, \
                  COALESCE(e.work_weekdays, ($5::text)::jsonb) AS work_weekdays, \
                  COALESCE(e.standard_hours_per_day::numeric, ($4::text)::numeric) AS standard_hours_per_day, \
                  e.hire_date, e.termination_date \
@@ -144,7 +145,8 @@ pub(super) async fn calculate_from_attendance(
                LEFT JOIN LATERAL (SELECT \
                  COALESCE(sum(pa.amount) FILTER (WHERE pa.kind = 'addition'), 0)::numeric AS additions, \
                  COALESCE(sum(pa.amount) FILTER (WHERE pa.kind = 'addition' AND COALESCE(pa.taxable, true)), 0)::numeric AS taxable_additions, \
-                 COALESCE(sum(pa.amount) FILTER (WHERE pa.kind = 'deduction'), 0)::numeric AS deductions \
+                 COALESCE(sum(pa.amount) FILTER (WHERE pa.kind = 'deduction'), 0)::numeric AS deductions, \
+                 COALESCE(sum(pa.amount) FILTER (WHERE pa.kind = 'addition' AND COALESCE(pa.insuranceable, false)), 0)::numeric AS insuranceable_additions \
                  FROM payroll__payroll_adjustment pa WHERE pa.tenant_id = e.tenant_id \
                    AND pa.employee = e.id AND pa.period = to_char($2, 'YYYY-MM') \
                    AND pa.status = 'approved') adjustment ON TRUE \
@@ -214,14 +216,14 @@ pub(super) async fn calculate_from_attendance(
              ) \
              SELECT e.id, e.salary::text, e.salary_revision, e.additions::text, e.taxable_additions::text, e.deductions::text, \
                e.overtime_hours::text, e.overtime_weighted_hours::text, e.tax_residency, e.dependent_count::text, \
-               e.contribution_exempt, COALESCE(sum(d.day_fraction), 0)::text AS paid_days, \
-               e.standard_hours_per_day::text, wd.working_days::text, e.work_weekdays::text \
+               e.contribution_exempt, e.contribution_region, e.unemployment_insurance_exempt, COALESCE(sum(d.day_fraction), 0)::text AS paid_days, \
+               e.standard_hours_per_day::text, wd.working_days::text, e.work_weekdays::text, e.insuranceable_additions::text \
              FROM eligible e LEFT JOIN paid_days d ON e.id = d.employee \
              JOIN working_days wd ON wd.employee = e.id \
              WHERE e.salary > 0 \
              GROUP BY e.id, e.salary, e.salary_revision, e.additions, e.taxable_additions, e.deductions, \
                e.overtime_hours, e.overtime_weighted_hours, e.tax_residency, e.dependent_count, \
-               e.contribution_exempt, e.standard_hours_per_day, e.work_weekdays, wd.working_days \
+               e.contribution_exempt, e.contribution_region, e.unemployment_insurance_exempt, e.standard_hours_per_day, e.work_weekdays, e.insuranceable_additions, wd.working_days \
              HAVING COALESCE(sum(d.day_fraction), 0) > 0 OR e.overtime_hours > 0 ORDER BY e.id",
             &[
                 &tenant.id,
@@ -253,15 +255,28 @@ pub(super) async fn calculate_from_attendance(
             )],
         ));
     }
-    if contribution_policy.is_none() && rows.iter().any(|row| !row.get::<_, bool>(10)) {
-        return Err(crate::error::ApiError::validation(
-            "payroll.contribution_policy",
-            vec![format!(
-                "No approved contribution policy covers payroll period {period}; configure a policy or explicitly mark every included employee exempt"
-            )],
-        ));
+    let mut contribution_policies_by_region =
+        std::collections::HashMap::<Option<String>, Option<ContributionPolicy>>::new();
+    for row in &rows {
+        let region: Option<String> = row.get(11);
+        if !contribution_policies_by_region.contains_key(&region) {
+            let policy = load_contribution_policy(tx, tenant, first_day, region.as_deref()).await?;
+            contribution_policies_by_region.insert(region.clone(), policy);
+        }
+        if contribution_policies_by_region
+            .get(&region)
+            .is_some_and(Option::is_none)
+            && !row.get::<_, bool>(10)
+        {
+            let region_name = region.as_deref().unwrap_or("chưa chọn");
+            return Err(crate::error::ApiError::validation(
+                "payroll.contribution_policy",
+                vec![format!(
+                    "Không có chính sách đóng bảo hiểm đã duyệt cho vùng {region_name} trong kỳ {period}; hãy chọn vùng trên hồ sơ nhân viên hoặc cấu hình chính sách"
+                )],
+            ));
+        }
     }
-
     let entity = kernel.ent(tenant, "payroll.payslip")?;
     let mut created = 0usize;
     for row in rows {
@@ -276,16 +291,23 @@ pub(super) async fn calculate_from_attendance(
         let tax_residency: String = row.get(8);
         let dependent_count_value = decimal_column(&row, 9, "dependent count")?;
         let contribution_exempt: bool = row.get(10);
-        let paid_days = decimal_column(&row, 11, "paid days")?;
-        let employee_hours_per_day = decimal_column(&row, 12, "employee standard hours per day")?;
-        let working_days = decimal_column(&row, 13, "employee working days")?;
+        let contribution_region: Option<String> = row.get(11);
+        let unemployment_insurance_exempt: bool = row.get(12);
+        let contribution_policy = contribution_policies_by_region
+            .get(&contribution_region)
+            .cloned()
+            .flatten();
+        let paid_days = decimal_column(&row, 13, "paid days")?;
+        let employee_hours_per_day = decimal_column(&row, 14, "employee standard hours per day")?;
+        let working_days = decimal_column(&row, 15, "employee working days")?;
         let work_weekdays: Value =
-            serde_json::from_str(&row.get::<_, String>(14)).map_err(|_| {
+            serde_json::from_str(&row.get::<_, String>(16)).map_err(|_| {
                 crate::error::ApiError::validation(
                     "hrm.employee",
                     vec!["Employee work_weekdays must contain ISO weekdays from 1 to 7".into()],
                 )
             })?;
+        let insuranceable_additions = decimal_column(&row, 17, "insuranceable additions")?;
         if salary <= Decimal::ZERO || paid_days < Decimal::ZERO {
             continue;
         }
@@ -332,27 +354,37 @@ pub(super) async fn calculate_from_attendance(
         if gross <= Decimal::ZERO {
             continue;
         }
-        let (
-            contribution_base_decimal,
-            employee_contribution_decimal,
-            employer_contribution_decimal,
-        ) = if let Some(policy) = &contribution_policy {
-            calculate_contributions(policy, contribution_exempt, base_gross, gross)?
+        let contribution_calculation = if let Some(policy) = &contribution_policy {
+            let contribution_salary_basis = salary
+                .checked_add(insuranceable_additions)
+                .map(money::round_money)
+                .ok_or_else(payroll_amount_error)?;
+            calculate_contributions(
+                policy,
+                contribution_exempt,
+                unemployment_insurance_exempt,
+                contribution_salary_basis,
+                gross,
+            )?
         } else {
-            (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO)
+            ContributionCalculation {
+                contribution_base: Decimal::ZERO,
+                employee_amount: Decimal::ZERO,
+                employer_amount: Decimal::ZERO,
+                deductible_employee_amount: Decimal::ZERO,
+                breakdown: Value::Array(Vec::new()),
+            }
         };
+        let contribution_base_decimal = contribution_calculation.contribution_base;
+        let employee_contribution_decimal = contribution_calculation.employee_amount;
+        let employer_contribution_decimal = contribution_calculation.employer_amount;
         let mut taxable_gross = base_gross
             .checked_add(taxable_additions)
             .and_then(|amount| amount.checked_add(overtime_pay))
             .ok_or_else(payroll_amount_error)?;
-        if contribution_policy
-            .as_ref()
-            .is_some_and(|policy| policy.employee_deductible_for_tax)
-        {
-            taxable_gross = taxable_gross
-                .checked_sub(employee_contribution_decimal)
-                .ok_or_else(payroll_amount_error)?;
-        }
+        taxable_gross = taxable_gross
+            .checked_sub(contribution_calculation.deductible_employee_amount)
+            .ok_or_else(payroll_amount_error)?;
         taxable_gross = taxable_gross.max(Decimal::ZERO);
         let (taxable_income, income_tax) = if let Some(policy) = &tax_policy {
             calculate_income_tax(policy, &tax_residency, dependent_count, taxable_gross)?
@@ -395,6 +427,21 @@ pub(super) async fn calculate_from_attendance(
         data.insert("net".into(), decimal_json(net_decimal)?);
         data.insert("taxable_income".into(), decimal_json(taxable_income)?);
         data.insert("income_tax".into(), decimal_json(income_tax)?);
+        data.insert(
+            "contribution_breakdown".into(),
+            contribution_calculation.breakdown.clone(),
+        );
+        let contribution_salary_basis = salary
+            .checked_add(insuranceable_additions)
+            .map(money::round_money)
+            .ok_or_else(payroll_amount_error)?;
+        data.insert(
+            "contribution_salary_basis".into(),
+            decimal_json(contribution_salary_basis)?,
+        );
+        if let Some(region) = &contribution_region {
+            data.insert("contribution_region".into(), json!(region));
+        }
         if let Some(revision_id) = salary_revision {
             data.insert("salary_revision".into(), json!(revision_id.to_string()));
         }

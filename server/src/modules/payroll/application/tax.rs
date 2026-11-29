@@ -1,6 +1,12 @@
-use crate::{db::Tx, error::R, kernel::Tenant, money};
+use crate::{
+    db::Tx,
+    error::{ApiError, R},
+    kernel::{Actor, Kernel, Opts, Tenant},
+    money,
+};
+use chrono::NaiveDate;
 use rust_decimal::{Decimal, RoundingStrategy};
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -17,6 +23,96 @@ pub(in crate::modules::payroll) struct TaxPolicy {
     pub nonresident_rate: Decimal,
     pub rounding_unit: Decimal,
     pub resident_brackets: Vec<TaxBand>,
+}
+
+impl Kernel {
+    pub(crate) async fn seed_default_vietnam_2026_tax_policy(
+        &self,
+        tx: &Tx<'_>,
+        tenant: &Tenant,
+    ) -> R<bool> {
+        let entity = self.ent(tenant, "payroll.tax_policy")?;
+        let start = NaiveDate::from_ymd_opt(2026, 1, 1)
+            .ok_or_else(|| ApiError::internal("Invalid Vietnam PIT policy start date"))?;
+        let end = NaiveDate::from_ymd_opt(2026, 12, 31)
+            .ok_or_else(|| ApiError::internal("Invalid Vietnam PIT policy end date"))?;
+        tx.query_opt(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            &[&format!("payroll-policy-calendar:{}", tenant.id)],
+        )
+        .await?;
+        if tx
+            .query_opt(
+                "SELECT 1 FROM payroll__tax_policy WHERE tenant_id = $1 AND effective_from <= $3 AND COALESCE(effective_to, '9999-12-31'::date) >= $2 LIMIT 1 FOR UPDATE",
+                &[&tenant.id, &start, &end],
+            )
+            .await?
+            .is_some()
+        {
+            return Ok(false);
+        }
+        let tax_account = tx
+            .query_opt(
+                "SELECT id FROM accounting__account WHERE tenant_id = $1 AND code = '3335' AND kind = 'liability' ORDER BY created_at LIMIT 1 FOR SHARE",
+                &[&tenant.id],
+            )
+            .await?
+            .map(|row| row.get::<_, Uuid>(0))
+            .ok_or_else(|| {
+                ApiError::new(
+                    409,
+                    "PAYROLL_TAX_ACCOUNT_MISSING",
+                    "Cần có tài khoản thuế TNCN 3335 trước khi cài chính sách payroll Việt Nam 2026",
+                )
+            })?;
+        let data = json!({
+            "name": "Việt Nam — PIT tiền lương 2026",
+            "legal_basis": "Luật 109/2025/QH15; Nghị quyết 110/2025/UBTVQH15; Nghị định 253/2026/NĐ-CP",
+            "source_url": "https://vanban.chinhphu.vn/?classid=1&docid=216495&orggroupid=1&pageid=27160",
+            "effective_from": start.to_string(),
+            "effective_to": end.to_string(),
+            "personal_allowance": 15500000,
+            "dependent_allowance": 6200000,
+            "resident_brackets": [
+                { "upper": 10000000, "rate": 5 },
+                { "upper": 30000000, "rate": 10 },
+                { "upper": 60000000, "rate": 20 },
+                { "upper": 100000000, "rate": 30 },
+                { "upper": null, "rate": 35 }
+            ],
+            "nonresident_rate": 20,
+            "rounding_unit": 1,
+            "tax_account": tax_account.to_string()
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_else(Map::new);
+        let created = self
+            .create_in(
+                tx,
+                &Actor::System,
+                tenant,
+                &entity,
+                data,
+                &Opts::silent_top(),
+            )
+            .await?;
+        let policy_id = created
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ApiError::internal("Seeded payroll tax policy has no id"))?;
+        self.act_in(
+            tx,
+            &Actor::System,
+            tenant,
+            &entity,
+            policy_id,
+            "approved",
+            &Opts::silent_top(),
+        )
+        .await?;
+        Ok(true)
+    }
 }
 
 fn tax_policy_error(message: &str) -> crate::error::ApiError {

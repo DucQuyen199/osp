@@ -371,6 +371,29 @@
      "name": "rate",
      "type": "number",
      "required": true
+    },
+    {
+     "name": "vat_return_category",
+     "type": "enum",
+     "required": false,
+     "options": [
+      "unclassified",
+      "taxable",
+      "exempt",
+      "not_declared",
+      "excluded_from_base",
+      "outside_scope"
+     ]
+    },
+    {
+     "name": "valid_from",
+     "type": "date",
+     "required": false
+    },
+    {
+     "name": "valid_until",
+     "type": "date",
+     "required": false
     }
    ],
    "states": null,
@@ -392,27 +415,166 @@
    "entity": "tax",
    "data": {
     "name": "VAT 10%",
-    "rate": 10
+    "rate": 10,
+    "vat_return_category": "taxable"
    }
   },
   {
    "entity": "tax",
    "data": {
     "name": "VAT 8%",
-    "rate": 8
+    "rate": 8,
+    "vat_return_category": "taxable",
+    "valid_from": "2025-07-01",
+    "valid_until": "2026-12-31"
+   }
+  },
+  {
+   "entity": "tax",
+   "data": {
+    "name": "VAT 5%",
+    "rate": 5,
+    "vat_return_category": "taxable"
    }
   },
   {
    "entity": "tax",
    "data": {
     "name": "VAT 0%",
-    "rate": 0
+    "rate": 0,
+    "vat_return_category": "taxable"
    }
   },
   {
    "entity": "uom",
    "data": {
     "name": "Cái",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Kg",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Lít",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Mét",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Mét vuông",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Mét khối",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Giờ",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Ngày",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Tháng",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Hecta",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Tấn",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Lần",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Người",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Chuyến",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "kWh",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Liều",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Viên",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Suất",
+    "ratio": 1
+   }
+  },
+  {
+   "entity": "uom",
+   "data": {
+    "name": "Đêm",
     "ratio": 1
    }
   }

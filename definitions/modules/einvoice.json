@@ -1,7 +1,7 @@
 {
  "id": "einvoice",
  "name": "Hóa đơn điện tử",
- "description": "Tạo yêu cầu phát hành khi hóa đơn kế toán ghi sổ; worker Rust phát hành hoặc hủy qua provider HTTPS đã cấu hình và lưu kết quả trong PostgreSQL.",
+ "description": "Tạo và theo dõi hóa đơn điện tử từ chứng từ kế toán đã ghi sổ; hỗ trợ phát hành, thay thế và hủy qua provider HTTPS đã cấu hình.",
  "category": "finance",
  "version": "0.1.0",
  "depends": [
@@ -18,6 +18,13 @@
      "type": "ref",
      "required": true,
      "ref": "accounting.invoice",
+     "system": true
+    },
+    {
+     "name": "original_einvoice",
+     "type": "ref",
+     "required": false,
+     "ref": "einvoice.einvoice",
      "system": true
     },
     {
@@ -80,7 +87,9 @@
      "required": false,
      "options": [
       "issue",
-      "cancel"
+      "cancel",
+      "replace",
+      "adjust"
      ],
      "system": true
     },
@@ -100,6 +109,24 @@
      "name": "cancellation_reason",
      "type": "text",
      "required": false
+    },
+    {
+     "name": "correction_reason",
+     "type": "text",
+     "required": false,
+     "system": true
+    },
+    {
+     "name": "adjustment_type",
+     "type": "enum",
+     "required": false,
+     "options": [
+      "increase",
+      "decrease",
+      "combined",
+      "info"
+     ],
+     "system": true
     },
     {
      "name": "attempt_history",
@@ -127,6 +154,8 @@
       "pending",
       "cancellation_pending",
       "issued",
+      "replaced",
+      "adjusted",
       "cancelled",
       "failed",
       "withdrawn"
@@ -148,6 +177,32 @@
        "issued"
       ],
       "to": "cancellation_pending"
+     },
+     "replace": {
+      "from": [
+       "issued"
+      ],
+      "to": "issued"
+     },
+     "adjust": {
+      "from": [
+       "issued",
+       "adjusted"
+      ],
+      "to": "adjusted"
+     },
+     "adjusted": {
+      "from": [
+       "issued",
+       "adjusted"
+      ],
+      "to": "adjusted"
+     },
+     "replaced": {
+      "from": [
+       "issued"
+      ],
+      "to": "replaced"
      },
      "withdrawn": {
       "from": [
@@ -181,6 +236,30 @@
       "to": "cancellation_pending"
      },
      "retry": {
+      "from": [
+       "failed"
+      ],
+      "to": "pending"
+     },
+     "retry_replacement_due": {
+      "from": [
+       "failed"
+      ],
+      "to": "pending"
+     },
+     "retry_replacement": {
+      "from": [
+       "failed"
+      ],
+      "to": "pending"
+     },
+     "retry_adjustment_due": {
+      "from": [
+       "failed"
+      ],
+      "to": "pending"
+     },
+     "retry_adjustment": {
       "from": [
        "failed"
       ],

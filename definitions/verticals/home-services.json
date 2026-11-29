@@ -1,5 +1,6 @@
 {
  "id": "home-services",
+ "startRoute": "#/field-service",
  "name": "Dịch vụ tại nhà - Sửa chữa",
  "description": "Điện lạnh, sửa chữa, vệ sinh, bảo trì, lắp đặt tại nhà khách.",
  "modules": [
@@ -347,11 +348,43 @@
   }
 },
  "summaryEntities": ["field-service.work_order", "booking.booking", "helpdesk.ticket", "inventory.stock_level", "accounting.invoice"],
- "setupEntities": ["master-data.party", "booking.service"],
+ "setupEntities": ["master-data.party", "master-data.product", "inventory.warehouse", "booking.service"],
+ "defaultBi": {
+  "source": "field-service.work_order",
+  "label": "Lệnh dịch vụ",
+  "dashboardName": "Tổng quan dịch vụ hiện trường",
+  "metrics": [
+   {
+    "name": "Giá trị lệnh dịch vụ hoàn tất",
+    "source": "field-service.work_order",
+    "operation": "sum",
+    "field": "total",
+    "filters": {
+     "status": "done"
+    }
+   },
+   {
+    "name": "Giá trị trung bình phiếu dịch vụ đã hoàn thành",
+    "source": "field-service.work_order",
+    "operation": "avg",
+    "field": "total",
+    "filters": {
+     "status": "done"
+    }
+   },
+   {
+    "name": "Phiếu dịch vụ đã điều phối",
+    "source": "field-service.work_order",
+    "operation": "count",
+    "filters": {
+     "status": "dispatched"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Tỷ lệ xử lý lần đầu",
-  "Thời gian đến hiện trường",
-  "Doanh thu/kỹ thuật viên",
-  "Mức độ hài lòng"
+  "Giá trị lệnh dịch vụ hoàn tất",
+  "Giá trị trung bình phiếu dịch vụ đã hoàn thành",
+  "Phiếu dịch vụ đã điều phối"
  ]
 }

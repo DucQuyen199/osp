@@ -2,11 +2,9 @@
 FROM node:24-bookworm-slim AS client-builder
 WORKDIR /build
 COPY package.json package-lock.json ./
-COPY modules ./modules
 COPY verticals ./verticals
 COPY client ./client
 COPY tools ./tools
-COPY platform/server/public/app ./platform/server/public/app
 RUN npm ci && npm run build
 
 FROM rust:1.89-bookworm AS builder

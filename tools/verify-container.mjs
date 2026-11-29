@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,11 @@ const temporary = mkdtempSync(join(tmpdir(), `${project}-`));
 const file = join(temporary, 'compose.json');
 const image = process.env.OSP_VERIFY_IMAGE || 'osp-suite:rust-web-verification';
 const password = randomBytes(32).toString('hex');
+const [moduleFiles, verticalFiles] = await Promise.all([
+  readdir(join(root, 'definitions', 'modules')),
+  readdir(join(root, 'definitions', 'verticals')),
+]);
+const definitionCount = (files) => files.filter((name) => name.endsWith('.json')).length;
 const environment = { ...process.env };
 for (const name of ['COMPOSE_FILE', 'COMPOSE_PROJECT_NAME', 'COMPOSE_PROFILES', 'COMPOSE_ENV_FILES']) delete environment[name];
 
@@ -82,7 +87,9 @@ try {
   compose(['up', '--build', '--detach', '--wait', '--wait-timeout', '120']);
   base = address();
   assert.equal((await api('/api/health')).status, 'ok');
-  assert.equal((await api('/api/catalog')).modules.length, 49);
+  const catalog = await api('/api/catalog');
+  assert.equal(catalog.modules.length, definitionCount(moduleFiles));
+  assert.equal(catalog.verticals.length, definitionCount(verticalFiles));
   const page = await fetch(base, { method: 'HEAD' });
   assert.equal(page.status, 200);
   assert.ok(page.headers.get('content-security-policy'));
@@ -93,6 +100,7 @@ try {
   const order = orders.items.find((row) => row.status === 'draft');
   assert.ok(order?.warehouse && order.lines?.length, 'demo must provide a confirmable draft');
   await api(`${data}/sales/sales_order/${order.id}/confirmed`, 'POST');
+  await api(`${data}/sales/sales_order/${order.id}/delivered`, 'POST');
   const invoices = await api(`${data}/accounting/invoice?source_id=${order.id}`);
   assert.equal(invoices.items.length, 1);
   assert.equal(invoices.items[0].status, 'posted');
@@ -118,7 +126,7 @@ try {
   compose(['up', '--detach', '--wait', '--wait-timeout', '120', 'osp']);
   base = address();
   const restored = await api(`${data}/sales/sales_order/${order.id}`);
-  assert.equal(restored.status, 'confirmed');
+  assert.equal(restored.status, 'delivered');
   assert.equal((await api(`${data}/accounting/invoice?source_id=${order.id}`)).items.length, 1);
   console.log('pg_dump, AES-256-GCM backup round trip, pg_restore, application restart, session persistence and restored financial data passed.');
 } finally {

@@ -1,5 +1,6 @@
 {
  "id": "real-estate",
+ "startRoute": "#/real-estate",
  "name": "Bất động sản",
  "description": "Sàn môi giới, chủ đầu tư, quản lý cho thuê.",
  "modules": [
@@ -321,11 +322,41 @@
   }
 },
  "summaryEntities": ["real-estate.property", "real-estate.reservation", "real-estate.lease", "real-estate.rent_cycle", "accounting.invoice"],
- "setupEntities": ["real-estate.property", "master-data.party"],
+ "setupEntities": ["master-data.party", "real-estate.property"],
+ "defaultBi": {
+  "source": "real-estate.lease",
+  "label": "Hợp đồng thuê",
+  "dashboardName": "Tổng quan bất động sản",
+  "metrics": [
+   {
+    "name": "Hợp đồng thuê đang hiệu lực",
+    "source": "real-estate.lease",
+    "operation": "count",
+    "filters": {
+     "status": "active"
+    }
+   },
+   {
+    "name": "Bất động sản đang chào bán",
+    "source": "real-estate.property",
+    "operation": "count",
+    "filters": {
+     "status": "available"
+    }
+   },
+   {
+    "name": "Bất động sản đã bán",
+    "source": "real-estate.property",
+    "operation": "count",
+    "filters": {
+     "status": "sold"
+    }
+   }
+  ]
+ },
  "kpis": [
-  "Tỷ lệ chốt giao dịch",
-  "Thời gian bán trung bình",
-  "Hoa hồng theo môi giới",
-  "Tỷ lệ lấp đầy cho thuê"
+  "Hợp đồng thuê đang hiệu lực",
+  "Bất động sản đang chào bán",
+  "Bất động sản đã bán"
  ]
 }

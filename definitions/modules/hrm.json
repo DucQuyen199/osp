@@ -113,6 +113,20 @@
     },
     {
      "name": "contribution_exempt",
+     "label": "Miễn đóng bảo hiểm",
+     "type": "bool",
+     "required": false
+    },
+    {
+     "name": "contribution_region",
+     "label": "Vùng đóng bảo hiểm",
+     "type": "enum",
+     "required": false,
+     "options": ["I", "II", "III", "IV"]
+    },
+    {
+     "name": "unemployment_insurance_exempt",
+     "label": "Miễn bảo hiểm thất nghiệp",
      "type": "bool",
      "required": false
     },

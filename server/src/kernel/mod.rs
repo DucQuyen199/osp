@@ -440,6 +440,8 @@ impl Kernel {
         let vertical = t.vertical.as_ref().and_then(|v| self.verticals.get(v));
         Ok(json!({
             "id": t.id, "name": t.name, "vertical": t.vertical, "verticalName": vertical.map(|v| v.name.clone()),
+            "verticalDescription": vertical.map(|v| v.description.clone()), "startRoute": vertical.and_then(|v| v.start_route.clone()),
+            "industryDashboardId": t.settings.get("industryDashboardId"),
             "terminology": t.terminology, "roles": t.roles, "extensions": t.extensions, "settings": t.settings,
             "kpis": vertical.map(|v| v.kpis.clone()).unwrap_or_default(),
             "summaryEntities": vertical.map(|v| v.summary_entities.clone()).unwrap_or_default(),
