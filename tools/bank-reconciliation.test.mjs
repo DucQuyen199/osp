@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { amountsEqualWithin, calculateBankNet, calculateStatementTotals } from '../client/src/features/accounting/domain/bankReconciliation.js';
+import { amountsEqualWithin, calculateBankNet, calculateStatementTotals } from '../client/src/features/accounting/domain/bankReconciliation.ts';
 
 test('bank statement balances use exact credit and debit totals', () => {
   const result = calculateStatementTotals(

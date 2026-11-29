@@ -18,7 +18,7 @@ Docker tạm riêng; xem [hướng dẫn triển khai](docs/DEPLOYMENT.md).
 
 > **Trạng thái: v0.2 — khung chạy được, chưa phải sản phẩm hoàn chỉnh để bán.** Máy chủ triển khai chính thức là Rust + PostgreSQL, có lưu trữ bền vững, đăng nhập thật, giao diện web và tài liệu đầy đủ. Đối soát ngân hàng hỗ trợ Casso/SePay ở Việt Nam và Plaid/Salt Edge tại các thị trường được cấp quyền; có đồng bộ thủ công và lịch tenant opt-in vào sao kê nháp. SePay eInvoice API v1 có adapter server-side bất đồng bộ, cần cấu hình tài khoản theo tenant và dữ liệu hóa đơn đầy đủ. Hệ thống vẫn **chưa có** bộ kê khai kế toán/thuế Việt Nam được xác minh, adapter VNPT/Viettel/MISA, API trực tiếp từng ngân hàng, Zalo và toàn bộ nghiệp vụ chuyên sâu đã sẵn sàng production. Xem [lộ trình](docs/ROADMAP.md).
 
-Kiến trúc Rust modular monolith được mô tả tại [Rust modular architecture](docs/RUST-MODULAR-ARCHITECTURE.md), [hướng dẫn cấu trúc module](docs/MODULE-ARCHITECTURE.md) và [ADR-0007](docs/adr/0007-rust-bounded-contexts.md). Runtime nghiệp vụ và API dùng Rust; catalog module/ngành là JSON. Nguồn và cấu hình TypeScript đã được gỡ khỏi dự án. Client Vite/React hiện render các luồng đăng nhập, dữ liệu ERP và toàn bộ tab cài đặt tenant. Sản phẩm vẫn đang được hoàn thiện; chưa tuyên bố đủ mọi nghiệp vụ ERP để phát hành thương mại.
+Kiến trúc Rust modular monolith được mô tả tại [Rust modular architecture](docs/RUST-MODULAR-ARCHITECTURE.md), [hướng dẫn cấu trúc module](docs/MODULE-ARCHITECTURE.md) và [ADR-0007](docs/adr/0007-rust-bounded-contexts.md). Runtime nghiệp vụ và API dùng Rust; catalog module/ngành là JSON. Client Vite/React dùng TypeScript 100% (`client/src/**/*.ts{,x}`, `allowJs: false`), trong khi phần còn lại của repo ngoài `client/` giữ nguyên JS/Rust không dùng TypeScript. Giao diện hiện render các luồng đăng nhập, dữ liệu ERP, toàn bộ tab cài đặt tenant và các workbench cho 22 gói ngành. Sản phẩm vẫn đang được tiếp tục đào sâu theo ngành trước khi phát hành thương mại.
 
 ## Chạy bằng Docker (khuyến nghị)
 
@@ -52,7 +52,7 @@ OSP_DEFS=definitions OSP_PUBLIC=client-dist OSP_MODULES=crm,sales,accounting car
 
 ### Kiểm tra chất lượng
 ```bash
-npm run check          # fmt + cargo check + catalog lint
+npm run check          # check-no-typescript + CSP + translations + tsc + fmt + cargo check + catalog lint + vite build
 npm test               # Rust unit/integration tests
 npm run e2e            # giao diện bằng Chrome thật + accessibility (cần Chrome/Edge)
 npm run backup         # sao lưu nóng; mã hóa khi đặt OSP_BACKUP_ENCRYPTION_KEY

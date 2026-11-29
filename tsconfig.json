@@ -9,7 +9,7 @@
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "allowJs": true,
+    "allowJs": false,
     "strict": false,
     "alwaysStrict": true,
     "esModuleInterop": true,

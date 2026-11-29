@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculateAdjustmentRefundable } from '../client/src/features/accounting/domain/adjustmentRefunds.js';
+import { calculateAdjustmentRefundable } from '../client/src/features/accounting/domain/adjustmentRefunds.ts';
 
 test('refund allowance uses exact collected and adjusted totals', () => {
   const result = calculateAdjustmentRefundable({

@@ -2,7 +2,7 @@ import React, { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, session } from './lib/api.ts';
 import { uiTextWith } from './lib/i18n.ts';
-import authEnglish from './features/auth/auth.en';
+import authEnglish from './features/auth/auth.en.ts';
 
 const t = (text: string): string => uiTextWith(text, authEnglish);
 

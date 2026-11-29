@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import AuthPage from '../features/auth/AuthPage';
+import AuthPage from '../features/auth/AuthPage.tsx';
 import PageRouter from './PageRouter.tsx';
 import { parseRoute } from './parseRoute.ts';
 import GlobalSearch from '../components/GlobalSearch.tsx';

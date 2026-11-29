@@ -1,0 +1,35 @@
+import React, { useState } from 'react';
+import { useDocumentTitle } from '../../lib/useDocumentTitle.ts';
+import { fmtMoney, fmtNumber, uiText } from '../../lib/i18n.ts';
+import type { DecimalLike } from '../../types/erp.ts';
+import { useInventoryLocationStockData } from './hooks/useInventoryLocationStockData.ts';
+
+const quantity = (value: DecimalLike | null | undefined): string =>
+  fmtNumber(String(value ?? 0), { maximumFractionDigits: 3 });
+
+export default function InventoryLocationStockPage() {
+  useDocumentTitle(`${uiText('Tồn theo vị trí')} · OSP Suite`);
+  const [warehouse, setWarehouse] = useState('');
+  const { warehouses, report, error, loading, load } = useInventoryLocationStockData(warehouse);
+
+  return <div className="page">
+    <div className="page-head"><div><h1>{uiText('Tồn kho theo vị trí')}</h1><p className="sub">{uiText('Số lượng và giá trị được tổng hợp từ phiếu kho theo từng bin.')}</p></div></div>
+    <section className="card"><form className="toolbar" onSubmit={(event) => { event.preventDefault(); load(); }}>
+      <label className="field"><span className="label">{uiText('Kho')}</span><select className="select" value={warehouse} onChange={(event) => setWarehouse(event.target.value)}>
+        <option value="">{uiText('Tất cả kho')}</option>
+        {[...warehouses.values()].map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select></label>
+      <button className="btn btn-primary" type="submit" disabled={loading}>{loading ? uiText('Đang tải…') : uiText('Làm mới')}</button>
+    </form></section>
+    {error && <div className="alert danger" role="alert">{uiText(error)}</div>}
+    {loading && !report ? <div className="card-pad"><div className="skeleton" data-h="row" /></div> : report && <section className="card report-section">
+      <div className="card-head"><h2>{report.itemCount} {uiText('dòng tồn')}</h2></div>
+      {!report.items?.length ? <div className="empty"><h3>{uiText('Chưa có phiếu kho theo vị trí')}</h3><p>{uiText('Chọn bin khi điều chuyển hàng để bắt đầu theo dõi tồn theo vị trí.')}</p></div> : <div className="table-wrap"><table className="table">
+        <thead><tr><th scope="col">{uiText('Kho')}</th><th scope="col">{uiText('Mã vị trí')}</th><th scope="col">{uiText('Vị trí')}</th><th scope="col">SKU</th><th scope="col">{uiText('Sản phẩm')}</th><th scope="col" className="right">{uiText('Số lượng')}</th><th scope="col" className="right">{uiText('Giá trị')}</th></tr></thead>
+        <tbody>{report.items.map((item) => <tr key={`${item.warehouseId}:${item.locationId || 'unassigned'}:${item.productId}`}>
+          <td>{item.warehouse}</td><td className="mono">{item.locationCode || '—'}</td><td>{item.location || uiText('Chưa gán vị trí')}</td><td className="mono">{item.sku || '—'}</td><td>{item.product}</td><td className="right">{quantity(item.qty)}</td><td className="right money">{fmtMoney(item.value)}</td>
+        </tr>)}</tbody>
+      </table></div>}
+    </section>}
+  </div>;
+}

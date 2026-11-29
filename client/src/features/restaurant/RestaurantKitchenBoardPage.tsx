@@ -1,0 +1,85 @@
+import React, { useMemo, useState } from 'react';
+import { useDocumentTitle } from '../../lib/useDocumentTitle.ts';
+import { fmtAgo, fmtDateTime, statusLabel, fmtNumber, uiTextWith } from '../../lib/i18n.ts';
+import { can, recordLabel } from '../../lib/state.ts';
+import { recordHref } from '../../lib/routes.ts';
+import restaurantEnglish from './restaurant.en.ts';
+import {
+  RESTAURANT_KITCHEN_PAGE_SIZE,
+  useRestaurantKitchenBoardData,
+  type KitchenStatus,
+  type KitchenTicketItem,
+} from './hooks/useRestaurantKitchenBoardData.ts';
+import { useRestaurantKitchenBoardWorkflow } from './hooks/useRestaurantKitchenBoardWorkflow.ts';
+
+const t = (text: string): string => uiTextWith(text, restaurantEnglish);
+const STATIONS: Array<[string, string]> = [
+  ['all', 'Tất cả trạm'],
+  ['kitchen', 'Bếp'],
+  ['bar', 'Quầy pha chế'],
+];
+const LANES: Array<[KitchenStatus, string]> = [
+  ['queued', 'Chờ chế biến'],
+  ['preparing', 'Đang chế biến'],
+  ['ready', 'Đã xong · chờ phục vụ'],
+];
+
+export default function RestaurantKitchenBoardPage() {
+  useDocumentTitle(`${t('Màn hình bếp')} · OSP Suite`);
+  const [station, setStation] = useState('all');
+  const [offset, setOffset] = useState(0);
+  const { items, counts, total, hasMore, products, error, loading, lastUpdated, setError, load } = useRestaurantKitchenBoardData(station, offset);
+  const { busy, transition } = useRestaurantKitchenBoardWorkflow({ load, setError });
+  const [printingTicketId, setPrintingTicketId] = useState('');
+  const grouped = useMemo<Record<KitchenStatus, KitchenTicketItem[]>>(() => ({
+    queued: items.filter((item) => item.status === 'queued'),
+    preparing: items.filter((item) => item.status === 'preparing'),
+    ready: items.filter((item) => item.status === 'ready'),
+  }), [items]);
+  const printTicket = (ticket: KitchenTicketItem): void => {
+    setPrintingTicketId(ticket.id);
+    const finishPrint = (): void => setPrintingTicketId('');
+    window.addEventListener('afterprint', finishPrint, { once: true });
+    window.requestAnimationFrame(() => window.print());
+  };
+  const renderTicket = (ticket: KitchenTicketItem) => <article className={`card kitchen-ticket${printingTicketId === ticket.id ? ' is-printing' : ''}`} key={ticket.id}>
+    <header className="card-head">
+      <div>{can('restaurant.table_order.read') ? <a href={recordHref('restaurant.table_order', ticket.orderId)}><strong>{ticket.table || t('Mang đi')}</strong></a> : <strong>{ticket.table || t('Mang đi')}</strong>}<div className="small muted">{fmtAgo(ticket.createdAt)} · {t(ticket.station === 'bar' ? 'Quầy pha chế' : 'Bếp')}</div></div>
+      <span className={`badge ${ticket.status === 'ready' ? 'success' : ticket.status === 'preparing' ? 'warning' : 'plain'}`}>{statusLabel(ticket.status)}</span>
+    </header>
+    <ul className="kitchen-lines">{(ticket.lines || []).map((line, index) => {
+      const productId = line.product || '';
+      const product = products.get(productId);
+      return <li key={`${productId || 'line'}:${index}`}>
+        <strong>{line.qty ? `${fmtNumber(String(line.qty), { maximumFractionDigits: 3 })} × ` : ''}{product ? recordLabel('master-data.product', product) : t('Món')}</strong>
+        {line.note && <span className="small muted">{line.note}</span>}
+      </li>;
+    })}</ul>
+    <footer className="row wrap kitchen-ticket-footer"><span className="small muted">{fmtDateTime(ticket.createdAt)}</span><span className="grow" />
+      <button className="btn btn-secondary btn-sm kitchen-ticket-print" type="button" onClick={() => printTicket(ticket)}>{t('In phiếu bếp')}</button>
+      {ticket.status === 'queued' && can('restaurant.kitchen_ticket.preparing') && <button className="btn btn-primary" type="button" disabled={Boolean(busy)} onClick={() => void transition(ticket, 'preparing')}>{busy === `${ticket.id}:preparing` ? t('Đang cập nhật…') : t('Bắt đầu chế biến')}</button>}
+      {ticket.status === 'preparing' && can('restaurant.kitchen_ticket.ready') && <button className="btn btn-primary" type="button" disabled={Boolean(busy)} onClick={() => void transition(ticket, 'ready')}>{busy === `${ticket.id}:ready` ? t('Đang cập nhật…') : t('Báo món đã xong')}</button>}
+    </footer>
+  </article>;
+  return <div className="page">
+    <div className="page-head"><div><h1>{t('Màn hình bếp')}</h1><p className="sub">{t('Phiếu theo thứ tự nhận món. Bảng tự làm mới mỗi 15 giây; trạng thái món được dùng để cho phép phục vụ order.')}</p></div><div className="row wrap">
+      <label className="field"><span className="label">{t('Trạm')}</span><select className="select" value={station} onChange={(event) => { setOffset(0); setStation(event.target.value); }}>{STATIONS.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}</select></label>
+      <button className="btn btn-secondary" type="button" disabled={loading} onClick={() => void load()} aria-label={t('Làm mới màn hình bếp')}>{loading ? t('Đang tải…') : t('Làm mới')}</button>
+    </div></div>
+    {lastUpdated && <p className="small muted">{t('Cập nhật lúc')} {fmtDateTime(lastUpdated)}</p>}
+    {error && <div className="alert danger" role="alert">{t(error)}</div>}
+    {loading && !lastUpdated ? <div className="card-pad"><div className="skeleton" data-h="row" /></div> : <div className="kitchen-board">
+      {LANES.map(([status, title]) => <section className="kitchen-lane" key={status} aria-labelledby={`kitchen-${status}`}>
+        <header className="kitchen-lane-head"><h2 id={`kitchen-${status}`}>{t(title)}</h2><span className="badge plain">{counts[status]}</span></header>
+        <div className="stack-sm">{grouped[status].map(renderTicket)}{!grouped[status].length && <div className="empty kitchen-empty">{counts[status] > 0 ? t('Phiếu ở trang khác') : t('Không có phiếu')}</div>}</div>
+      </section>)}
+    </div>}
+    <nav className="row wrap" aria-label={t('Phân trang phiếu bếp')}>
+      <span className="small muted" aria-live="polite">{t('Đang hiển thị {from}–{to} trên {total} phiếu').replace('{from}', String(total ? offset + 1 : 0)).replace('{to}', String(Math.min(offset + items.length, total))).replace('{total}', String(total))}{loading ? ` · ${t('Đang tải…')}` : ''}</span>
+      <span className="grow" />
+      <button className="btn btn-secondary btn-sm" type="button" disabled={loading || offset === 0} onClick={() => setOffset((current) => Math.max(0, current - RESTAURANT_KITCHEN_PAGE_SIZE))}>{t('Trang trước')}</button>
+      <button className="btn btn-secondary btn-sm" type="button" disabled={loading || !hasMore} onClick={() => setOffset((current) => current + RESTAURANT_KITCHEN_PAGE_SIZE)}>{t('Trang sau')}</button>
+    </nav>
+    {total > 0 && <p className="small muted">{t('Order chỉ được chuyển sang phục vụ khi tất cả phiếu bếp và quầy pha chế đã sẵn sàng.')}</p>}
+  </div>;
+}

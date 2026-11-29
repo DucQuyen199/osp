@@ -1,0 +1,76 @@
+import { useDocumentTitle } from '../../lib/useDocumentTitle.ts';
+import { can, isAdmin } from '../../lib/state.ts';
+import { fmtNumber, uiTextWith } from '../../lib/i18n.ts';
+import consolidationEnglish from './consolidation.en.ts';
+import EliminationJournalForm from './components/EliminationJournalForm.tsx';
+import EliminationJournalsTable from './components/EliminationJournalsTable.tsx';
+import ConsolidatedTrialBalancePanel from './components/ConsolidatedTrialBalancePanel.tsx';
+import { useConsolidationWorkbenchData } from './hooks/useConsolidationWorkbenchData.ts';
+import { useConsolidationWorkbenchWorkflow } from './hooks/useConsolidationWorkbenchWorkflow.ts';
+
+const t = (text: string): string => uiTextWith(text, consolidationEnglish);
+export default function ConsolidationWorkbenchPage() {
+  useDocumentTitle(`${t('Quản lý tập đoàn')} · OSP Suite`);
+  const { groups, members, shares, grants, users, currencies, eliminationJournals, accounts, loading, dataError, load } = useConsolidationWorkbenchData();
+  const workflow = useConsolidationWorkbenchWorkflow({ groups, currencies, load, t });
+  const {
+    groupForm, setGroupForm, inviteForm, setInviteForm, acceptForm, setAcceptForm, inviteResult,
+    grantUserId, setGrantUserId, grantReportType, setGrantReportType, reportGroup, reportFrom, reportTo, report, ratePolicyDays, setRatePolicyDays,
+    reportSnapshots, eliminationForm, selectedSnapshotId, busy, error: workflowError, notice,
+    createGroup, selectReportGroup, changeReportPeriod, saveRatePolicy, invite, accept, revokeMember, revokeShare,
+    createReportGrant, revokeReportGrant, loadReport, saveReportSnapshot, openReportSnapshot,
+    createElimination, updateEliminationField,
+  } = workflow;
+  const canManage = isAdmin();
+  const eliminationSection = reportGroup && can('consolidation.elimination_journal.create') ? (
+    <section className="card card-pad">
+      <h2>{t('Đối chiếu và loại trừ nội bộ')}</h2>
+      <p className="sub">{t('Nhập bút toán điều chỉnh bằng tiền tệ báo cáo, kèm chứng từ đối chiếu. Bút toán chỉ vào báo cáo sau khi người khác duyệt; sổ từng công ty không bị thay đổi.')}</p>
+      <EliminationJournalForm form={eliminationForm} accounts={accounts} busy={busy} onFieldChange={updateEliminationField} onSubmit={createElimination} t={t}/>
+      <EliminationJournalsTable rows={eliminationJournals} groupId={reportGroup} t={t}/>
+    </section>
+  ) : null;
+  return <div className="page">
+    <div className="page-head"><div><h1>{t('Quản lý tập đoàn')}</h1><p className="sub">{t('Tạo nhóm pháp nhân, yêu cầu tenant thành viên đồng ý và quản lý quyền chia sẻ.')}</p></div><button className="btn btn-secondary" type="button" disabled={loading || Boolean(busy)} onClick={() => load()}>{t('Làm mới')}</button></div>
+    {(workflowError || dataError) && <div className="alert danger" role="alert">{t(workflowError || dataError)}</div>}{notice && <div className="alert success" role="status">{t(notice)}</div>}
+    {eliminationSection}
+    {canManage && can('consolidation.company_group.create') && <section className="card card-pad"><h2>{t('Tạo nhóm công ty')}</h2><form className="form-grid" onSubmit={createGroup}>
+      <label className="field"><span className="label">{t('Tên nhóm')} *</span><input className="input" required maxLength={160} value={groupForm.name} onChange={(event) => setGroupForm((form) => ({ ...form, name: event.target.value }))}/></label>
+      <label className="field"><span className="label">{t('Tiền tệ báo cáo')} *</span><select className="input" required value={groupForm.reporting_currency} onChange={(event) => setGroupForm((form) => ({ ...form, reporting_currency: event.target.value }))}><option value="">{t('Chọn tiền tệ')}</option>{currencies.map((currency) => <option key={currency.id} value={currency.id}>{currency.code} · {currency.name}</option>)}</select></label>
+      <label className="field"><span className="label">{t('Tuổi tối đa của tỷ giá (ngày)')} *</span><input className="input" type="number" min="1" step="1" required value={groupForm.max_rate_age_days} onChange={(event) => setGroupForm((form) => ({ ...form, max_rate_age_days: event.target.value }))}/><span className="hint">{t('Báo cáo quy đổi sẽ dừng nếu tỷ giá gần nhất cũ hơn ngưỡng này.')}</span></label>
+      <div className="row full"><span className="grow"/><button className="btn btn-primary" disabled={Boolean(busy) || loading || !currencies.length}>{t('Tạo nhóm')}</button></div>
+    </form></section>}
+    {canManage && <div className="layout-split">
+      {can('consolidation.member.create') && <section className="card card-pad"><h2>{t('Mời tenant thành viên')}</h2><p className="sub">{t('Tenant được mời phải bật module đa công ty và chấp thuận bằng quản trị viên của họ.')}</p><form className="form-grid" onSubmit={invite}>
+        <label className="field"><span className="label">{t('Nhóm công ty')} *</span><select className="input" required value={inviteForm.groupId} onChange={(event) => setInviteForm((form) => ({ ...form, groupId: event.target.value }))}><option value="">{t('Chọn nhóm')}</option>{groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>
+        <label className="field full"><span className="label">{t('Tenant ID được mời')} *</span><input className="input" required value={inviteForm.memberTenantId} onChange={(event) => setInviteForm((form) => ({ ...form, memberTenantId: event.target.value }))}/></label>
+        <div className="row full"><span className="grow"/><button className="btn btn-primary" disabled={Boolean(busy) || loading || !groups.length}>{t('Tạo lời mời')}</button></div>
+      </form>{inviteResult && <div className="alert success" role="status"><strong>{t('Mã lời mời dùng một lần')}</strong><p>{t('Gửi token riêng cho quản trị viên tenant được mời. Token hết hạn sau 48 giờ.')}</p><code className="selectable">{inviteResult.inviteToken}</code><p>{t('Mã thành viên')}: {inviteResult.memberId}</p></div>}</section>}
+      <section className="card card-pad"><h2>{t('Chấp thuận lời mời')}</h2><p className="sub">{t('Chỉ quản trị viên của tenant này mới có thể chấp thuận hoặc thu hồi consent.')}</p><form className="form-grid" onSubmit={accept}>
+        <label className="field"><span className="label">{t('Tenant ID chủ nhóm')} *</span><input className="input" required value={acceptForm.ownerTenantId} onChange={(event) => setAcceptForm((form) => ({ ...form, ownerTenantId: event.target.value }))}/></label>
+        <label className="field"><span className="label">{t('Mã thành viên')} *</span><input className="input" required value={acceptForm.memberId} onChange={(event) => setAcceptForm((form) => ({ ...form, memberId: event.target.value }))}/></label>
+        <label className="field full"><span className="label">{t('Token lời mời')} *</span><input className="input" required autoComplete="off" value={acceptForm.inviteToken} onChange={(event) => setAcceptForm((form) => ({ ...form, inviteToken: event.target.value }))}/></label>
+        <div className="row full"><span className="grow"/><button className="btn btn-primary" disabled={Boolean(busy)}>{t('Chấp thuận chia sẻ')}</button></div>
+      </form></section>
+    </div>}
+    {canManage && can('consolidation.report_grant.create') && <section className="card card-pad"><h2>{t('Cấp quyền xem báo cáo')}</h2><p className="sub">{t('Chỉ cấp cho người dùng đang hoạt động trong tenant này. Quyền áp dụng riêng cho từng loại báo cáo của một nhóm.')}</p><form className="form-grid" onSubmit={createReportGrant}>
+      <label className="field"><span className="label">{t('Nhóm công ty')} *</span><select className="input" required value={reportGroup} onChange={(event) => selectReportGroup(event.target.value)}><option value="">{t('Chọn nhóm')}</option>{groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>
+      <label className="field"><span className="label">{t('Người dùng')} *</span><select className="input" required value={grantUserId} onChange={(event) => setGrantUserId(event.target.value)}><option value="">{t('Chọn người dùng')}</option>{users.filter((user) => !user.disabled).map((user) => <option key={user.id} value={user.id}>{user.name} · {user.id}</option>)}</select></label>
+      <label className="field"><span className="label">{t('Loại báo cáo')} *</span><select className="input" required value={grantReportType} onChange={(event) => setGrantReportType(event.target.value)}><option value="trial_balance">{t('Bảng cân đối phát sinh')}</option><option value="intercompany_match_preview">{t('Xem trước gợi ý đối chiếu')}</option></select></label>
+      <div className="row full"><span className="grow"/><button className="btn btn-primary" disabled={Boolean(busy) || loading || !reportGroup}>{t('Cấp quyền báo cáo')}</button></div>
+    </form>{grants.length > 0 && <div className="table-wrap"><table className="table"><thead><tr><th>{t('ID người dùng')}</th><th>{t('Nhóm')}</th><th>{t('Báo cáo')}</th><th>{t('Trạng thái')}</th><th>{t('Thao tác')}</th></tr></thead><tbody>{grants.map((grant) => <tr key={grant.id}><td>{grant.user_id}</td><td>{groups.find((group) => group.id === grant.group)?.name || grant.group}</td><td>{t(grant.report_type === 'intercompany_match_preview' ? 'Xem trước gợi ý đối chiếu' : 'Bảng cân đối phát sinh')}</td><td>{t(grant.status || 'active')}</td><td>{grant.status === 'active' && <button className="btn btn-secondary" type="button" disabled={Boolean(busy)} onClick={() => revokeReportGrant(grant)}>{t('Thu hồi quyền')}</button>}</td></tr>)}</tbody></table></div>}</section>}
+    {can('consolidation.company_group.read') && can('accounting.journal_entry.read') && <ConsolidatedTrialBalancePanel
+      groups={groups} reportGroup={reportGroup} reportFrom={reportFrom} reportTo={reportTo}
+      ratePolicyDays={ratePolicyDays} reportSnapshots={reportSnapshots} selectedSnapshotId={selectedSnapshotId}
+      report={report} busy={busy} loading={loading} canUpdateRatePolicy={can('consolidation.company_group.update')}
+      fmtNumber={fmtNumber} onGroupChange={selectReportGroup}
+      onFromChange={(value) => changeReportPeriod('from', value)} onToChange={(value) => changeReportPeriod('to', value)} onLoadReport={loadReport}
+      onRatePolicyDaysChange={setRatePolicyDays} onSaveRatePolicy={saveRatePolicy}
+      onOpenSnapshot={openReportSnapshot} onSaveSnapshot={saveReportSnapshot} t={t}
+    />}
+    <section className="card card-pad"><h2>{t('Thành viên nhóm công ty')}</h2>{loading ? <div className="skeleton" data-h="row"/> : !members.length ? <div className="empty">{t('Chưa có tenant thành viên.')}</div> : <div className="table-wrap"><table className="table"><thead><tr><th>{t('Tenant')}</th><th>{t('Nhóm')}</th><th>{t('Trạng thái')}</th>{canManage && <th>{t('Thao tác')}</th>}</tr></thead><tbody>{members.map((member) => <tr key={member.id}><td>{member.member_name}<div className="faint">{member.member_tenant_id}</div></td><td>{groups.find((group) => group.id === member.group)?.name || member.group}</td><td><span className={`badge ${member.status === 'active' ? 'success' : member.status === 'revoked' ? '' : 'warning'}`}>{t(member.status || 'invited')}</span></td>{canManage && <td>{member.status !== 'revoked' && <button className="btn btn-secondary" type="button" disabled={Boolean(busy)} onClick={() => revokeMember(member)}>{t('Thu hồi')}</button>}</td>}</tr>)}</tbody></table></div>}</section>
+    <section className="card card-pad"><h2>{t('Tenant đã chấp thuận chia sẻ với đơn vị này')}</h2>{loading ? <div className="skeleton" data-h="row"/> : !shares.length ? <div className="empty">{t('Chưa có consent chia sẻ nào.')}</div> : <div className="table-wrap"><table className="table"><thead><tr><th>{t('Tenant chủ dữ liệu')}</th><th>{t('Trạng thái')}</th>{canManage && <th>{t('Thao tác')}</th>}</tr></thead><tbody>{shares.map((share) => <tr key={share.id}><td>{share.owner_name}<div className="faint">{share.owner_tenant_id}</div></td><td><span className={`badge ${share.status === 'active' ? 'success' : ''}`}>{t(share.status || 'active')}</span></td>{canManage && <td>{share.status === 'active' && <button className="btn btn-secondary" type="button" disabled={Boolean(busy)} onClick={() => revokeShare(share)}>{t('Thu hồi consent')}</button>}</td>}</tr>)}</tbody></table></div>}</section>
+    {report?.companies?.map((company) => <details className="card card-pad" key={company.tenantId}><summary><strong>{company.name}</strong> · {t('Số gốc')} {company.localCurrency} · {t('Tỷ giá')} {fmtNumber(String(company.conversionRate ?? 0), { maximumFractionDigits: 8 })} {t('ngày hiệu lực')} {company.rateEffectiveDate} · {t('Tuổi tỷ giá')} {company.rateAgeDays}/{company.maxRateAgeDays ?? '—'} {t('ngày')}</summary><div className="table-wrap"><table className="table"><thead><tr><th>{t('Mã tài khoản')}</th><th>{t('Tài khoản')}</th><th>{t('Dư nợ gốc')}</th><th>{t('Dư có gốc')}</th><th>{t('Dư nợ quy đổi')}</th><th>{t('Dư có quy đổi')}</th></tr></thead><tbody>{company.accounts?.map((account) => <tr key={`${account.code}:${account.kind}`}><td>{account.code}</td><td>{account.name}</td><td className="num">{fmtNumber(String(account.closingDebit ?? 0))}</td><td className="num">{fmtNumber(String(account.closingCredit ?? 0))}</td><td className="num">{fmtNumber(String(account.reportingClosingDebit ?? 0))}</td><td className="num">{fmtNumber(String(account.reportingClosingCredit ?? 0))}</td></tr>)}</tbody></table></div></details>)}
+    {report?.reconciliation && <section className="card card-pad"><h2>{t('Đối chiếu số dư')}</h2><div className="row"><span>{t('Tổng dư nợ cuối kỳ')} · {report.reportingCurrency}: {fmtNumber(String(report.reconciliation.closingDebitTotal ?? 0))}</span><span>{t('Tổng dư có cuối kỳ')} · {report.reportingCurrency}: {fmtNumber(String(report.reconciliation.closingCreditTotal ?? 0))}</span><strong>{t('Chênh lệch')}: {fmtNumber(String(report.reconciliation.difference ?? 0))}</strong><span className={`badge ${report.reconciliation.withinCentTolerance ? 'success' : 'warning'}`}>{report.reconciliation.withinCentTolerance ? t('Cân trong ngưỡng một xu') : t('Cần rà soát chênh lệch')}</span></div></section>}
+  </div>;
+}

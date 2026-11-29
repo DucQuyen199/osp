@@ -4,7 +4,9 @@ Trạng thái hiện tại: **v0.2** — hệ thống có kernel Rust, PostgreSQ
 
 ## Đã có
 
-- 51 module, 209 loại dữ liệu, 951 sự kiện, 22 gói ngành; nghiệp vụ liên module chạy trong Rust bounded contexts.
+- 51 module, 210 loại dữ liệu, 955 sự kiện, 22 gói ngành; nghiệp vụ liên module chạy trong Rust bounded contexts.
+- Toàn bộ giao diện React trong `client/src/` đã chuyển sang TypeScript 100% (`allowJs: false`, `npm run typecheck` chạy trong `npm run check`), dùng kiểu dùng chung trong `client/src/types/erp.ts`, tách hook tải dữ liệu độc lập (`loadIndependentData` + `useLatestRequest`) cho tất cả workbench và kiểm chứng E2E kèm `axe-core` qua đủ 22 gói ngành.
+- Các bất biến persistence Rust đã được siết chặt qua các module (helpdesk, booking, tài liệu, thuê bao, marketing, chi phí, đánh giá, LMS, CRM, báo cáo hợp nhất) và không còn `.unwrap()` trong mã nguồn module production.
 - Điện/nước/khí/viễn thông hỗ trợ biểu giá lũy tiến theo ngưỡng lũy kế, phí cố định mỗi kỳ và snapshot chi tiết từng bậc trên lịch sử chỉ số/hóa đơn.
 - Màn hình ước tính tiêu thụ tiện ích dùng Decimal, tính từng bậc và làm tròn từng khoản như máy chủ trước khi cộng phí cố định.
 - LMS tự phát hành chứng chỉ bất biến khi học viên hoàn thành đủ bài bắt buộc; lưu snapshot người học/khóa học, tra cứu theo số và in từ workbench.
