@@ -1,14 +1,16 @@
 # OSP Suite
 
+**Ngôn ngữ:** [Tiếng Việt](README.md) · [English](README.en.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Mục lục tài liệu](docs/i18n/README.md)
+
 Bộ phần mềm quản trị doanh nghiệp dạng **module**: ERP, CRM, kế toán, nhân sự, kho, POS, thương mại điện tử… cho **22 ngành**. Các bounded context có mã nguồn và ranh giới riêng trong một Rust modular monolith, triển khai cùng một ứng dụng và dùng PostgreSQL chung. Các luồng liên module được điều phối bằng sự kiện trong cùng giao dịch.
 
 | | |
 |---|---|
 | Module | 51 (lõi, bán hàng, chuỗi cung ứng, tài chính, nhân sự, vận hành, nền tảng, chuyên ngành) |
-| Loại dữ liệu · sự kiện | 209 · 951 |
+| Loại dữ liệu · sự kiện | 210 · 963 |
 | Luồng liên module | Handler Rust trong các bounded context; catalog không còn luật nghiệp vụ JSON |
 | Gói ngành | 22 |
-| Kiểm tra build/catalog | `npm run check`; Rust test suite và E2E chạy riêng khi cần |
+| Kiểm tra build/catalog | `npm run check`; CI còn chạy `npm test`, `npm run e2e` và `npm run test:container` |
 
 Lớp web dùng Axum, Tower HTTP và Governor cho định tuyến, streaming tệp tĩnh,
 gzip, cache revalidation, tracing và quota truy cập. Quyết định dùng thư viện
@@ -16,9 +18,9 @@ gzip, cache revalidation, tracing và quota truy cập. Quyết định dùng th
 `npm run test:container` diễn tập image Linux và backup/restore trên tài nguyên
 Docker tạm riêng; xem [hướng dẫn triển khai](docs/DEPLOYMENT.md).
 
-> **Trạng thái: v0.2 — khung chạy được, chưa phải sản phẩm hoàn chỉnh để bán.** Máy chủ triển khai chính thức là Rust + PostgreSQL, có lưu trữ bền vững, đăng nhập thật, giao diện web và tài liệu đầy đủ. Đối soát ngân hàng hỗ trợ Casso/SePay ở Việt Nam và Plaid/Salt Edge tại các thị trường được cấp quyền; có đồng bộ thủ công và lịch tenant opt-in vào sao kê nháp. SePay eInvoice API v1 có adapter server-side bất đồng bộ, cần cấu hình tài khoản theo tenant và dữ liệu hóa đơn đầy đủ. Hệ thống vẫn **chưa có** bộ kê khai kế toán/thuế Việt Nam được xác minh, adapter VNPT/Viettel/MISA, API trực tiếp từng ngân hàng, Zalo và toàn bộ nghiệp vụ chuyên sâu đã sẵn sàng production. Xem [lộ trình](docs/ROADMAP.md).
+> **Trạng thái: v0.2 — cả 22 gói ngành đã hoàn thiện phạm vi onboarding, quy trình, workbench và dashboard khởi đầu được cấu hình.** Tạo tenant theo ngành tự áp dụng module, thuật ngữ, trường mở rộng và vai trò của gói, đồng thời tạo dashboard ngành tương ứng. Workbench cung cấp các quy trình nằm trong phạm vi từng gói. Đối soát ngân hàng hỗ trợ Casso/SePay tại Việt Nam và Plaid/Salt Edge ở nơi nhà cung cấp có hỗ trợ; cần cấu hình tài khoản/credential và thị trường được hỗ trợ. SePay eInvoice API v1 chạy bất đồng bộ, cần ánh xạ tài khoản theo tenant và dữ liệu hóa đơn đầy đủ. OSP chưa cung cấp bộ kê khai kế toán/thuế Việt Nam đã được xác minh, adapter VNPT/Viettel/MISA được chứng nhận, API trực tiếp từng ngân hàng hoặc Zalo. Xem [lộ trình](docs/ROADMAP.md) về phần tích hợp còn lại.
 
-Kiến trúc Rust modular monolith được mô tả tại [Rust modular architecture](docs/RUST-MODULAR-ARCHITECTURE.md), [hướng dẫn cấu trúc module](docs/MODULE-ARCHITECTURE.md) và [ADR-0007](docs/adr/0007-rust-bounded-contexts.md). Runtime nghiệp vụ và API dùng Rust; catalog module/ngành là JSON. Client Vite/React dùng TypeScript 100% (`client/src/**/*.ts{,x}`, `allowJs: false`), trong khi phần còn lại của repo ngoài `client/` giữ nguyên JS/Rust không dùng TypeScript. Giao diện hiện render các luồng đăng nhập, dữ liệu ERP, toàn bộ tab cài đặt tenant và các workbench cho 22 gói ngành. Sản phẩm vẫn đang được tiếp tục đào sâu theo ngành trước khi phát hành thương mại.
+Kiến trúc Rust modular monolith được mô tả tại [Rust modular architecture](docs/RUST-MODULAR-ARCHITECTURE.md), [hướng dẫn cấu trúc module](docs/MODULE-ARCHITECTURE.md) và [ADR-0007](docs/adr/0007-rust-bounded-contexts.md). Runtime nghiệp vụ và API dùng Rust; catalog module/ngành là JSON. Client Vite/React dùng TypeScript 100% (`client/src/**/*.ts{,x}`, `allowJs: false`), trong khi phần còn lại của repo ngoài `client/` giữ nguyên JS/Rust không dùng TypeScript. Giao diện hiện render các luồng đăng nhập, dữ liệu ERP, toàn bộ tab cài đặt tenant và các workbench cho 22 gói ngành. Khi tạo tenant theo ngành, hệ thống áp dụng cấu hình gói, tạo dashboard khởi đầu và mở workbench ngành; người dùng hoàn tất thiết lập bằng danh mục, tài khoản và dịch vụ tích hợp cần thiết.
 
 ## Chạy bằng Docker (khuyến nghị)
 
@@ -30,7 +32,7 @@ docker compose up --build -d
 # kiểm tra nội bộ: http://127.0.0.1:3000
 ```
 
-Compose chạy hai container: `osp` (Rust API và client React đã build) và `postgres` (PostgreSQL 17), dữ liệu PostgreSQL nằm trong volume `osp-postgres`. Script tạo hai mật khẩu riêng trong `.env`. Nó tạm bật signup để tạo tenant/admin đầu tiên; sau đó tắt signup theo [hướng dẫn triển khai](docs/DEPLOYMENT.md). App chỉ bind vào loopback để đặt sau reverse proxy HTTPS.
+Compose chạy hai container: `osp` (Rust API và client React đã build) và `postgres` (PostgreSQL 17), dữ liệu PostgreSQL nằm trong volume `osp-postgres`. Script tạo hai mật khẩu riêng trong `.env`. Trước khi đăng ký tài khoản đầu tiên, cấu hình email SMTP hoặc HTTPS provider và `OSP_PUBLIC_URL`; hệ thống chặn signup nếu không thể gửi email xác minh. Signup được bật tạm để tạo tenant/admin đầu tiên, sau đó tắt theo [hướng dẫn triển khai](docs/DEPLOYMENT.md). App chỉ bind vào loopback để đặt sau reverse proxy HTTPS.
 
 Trang đầu cho phép **đăng nhập**, **tạo doanh nghiệp theo ngành**, hoặc **dùng thử** khi bật `OSP_DEMO=1`.
 
@@ -62,8 +64,9 @@ npm run test:backup-crypto # kiểm tra mã hóa và phát hiện archive bị s
 ## Cấu trúc
 
 ```
-server/             Máy chủ Rust, kernel, API HTTP, migration PostgreSQL + RLS
-platform/server     Giao diện web (public/) + design system
+server/src/        Máy chủ Rust, kernel, API HTTP, migration PostgreSQL + RLS
+client/src/        Giao diện React + TypeScript
+client/public/app/ Tài nguyên tĩnh được đóng gói cùng client
 definitions/modules/<id>.json   Catalog schema, trạng thái, tích hợp và seed được Rust nạp trực tiếp
 definitions/verticals/<id>.json Cấu hình gói ngành
 tools/             lint, sinh docs, tạo module, sao lưu

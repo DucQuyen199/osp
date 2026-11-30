@@ -1411,6 +1411,10 @@
             "format": "date-time",
             "readOnly": true,
             "type": "string"
+          },
+          "vat_return_category": {
+            "readOnly": true,
+            "type": "string"
           }
         },
         "type": "object"
@@ -1527,6 +1531,10 @@
           "tax_rate": {
             "readOnly": true,
             "type": "number"
+          },
+          "vat_return_category": {
+            "readOnly": true,
+            "type": "string"
           }
         },
         "required": [
@@ -6358,6 +6366,16 @@
       "einvoice_einvoice": {
         "description": "Hóa đơn điện tử",
         "properties": {
+          "adjustment_type": {
+            "enum": [
+              "increase",
+              "decrease",
+              "combined",
+              "info"
+            ],
+            "readOnly": true,
+            "type": "string"
+          },
           "attempt_history": {
             "description": "JSON tuỳ ý (ví dụ mảng dòng hàng)",
             "readOnly": true
@@ -6372,6 +6390,10 @@
           "cancellation_response": {
             "description": "JSON tuỳ ý (ví dụ mảng dòng hàng)",
             "readOnly": true
+          },
+          "correction_reason": {
+            "readOnly": true,
+            "type": "string"
           },
           "createdAt": {
             "format": "date-time",
@@ -6409,8 +6431,16 @@
           "operation": {
             "enum": [
               "issue",
-              "cancel"
+              "cancel",
+              "replace",
+              "adjust"
             ],
+            "readOnly": true,
+            "type": "string"
+          },
+          "original_einvoice": {
+            "description": "Tham chiếu tới einvoice.einvoice",
+            "format": "uuid",
             "readOnly": true,
             "type": "string"
           },
@@ -6448,6 +6478,8 @@
               "pending",
               "cancellation_pending",
               "issued",
+              "replaced",
+              "adjusted",
               "cancelled",
               "failed",
               "withdrawn"
@@ -6467,6 +6499,16 @@
         "additionalProperties": false,
         "description": "Hóa đơn điện tử (dữ liệu gửi lên)",
         "properties": {
+          "adjustment_type": {
+            "enum": [
+              "increase",
+              "decrease",
+              "combined",
+              "info"
+            ],
+            "readOnly": true,
+            "type": "string"
+          },
           "attempt_history": {
             "description": "JSON tuỳ ý (ví dụ mảng dòng hàng)",
             "readOnly": true
@@ -6481,6 +6523,10 @@
           "cancellation_response": {
             "description": "JSON tuỳ ý (ví dụ mảng dòng hàng)",
             "readOnly": true
+          },
+          "correction_reason": {
+            "readOnly": true,
+            "type": "string"
           },
           "invoice": {
             "description": "Tham chiếu tới accounting.invoice",
@@ -6508,8 +6554,16 @@
           "operation": {
             "enum": [
               "issue",
-              "cancel"
+              "cancel",
+              "replace",
+              "adjust"
             ],
+            "readOnly": true,
+            "type": "string"
+          },
+          "original_einvoice": {
+            "description": "Tham chiếu tới einvoice.einvoice",
+            "format": "uuid",
             "readOnly": true,
             "type": "string"
           },
@@ -6591,6 +6645,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "ticket_tax_category": {
+            "readOnly": true,
+            "type": "string"
+          },
           "ticket_tax_name": {
             "readOnly": true,
             "type": "string"
@@ -6633,6 +6691,10 @@
           "ticket_tax": {
             "description": "Tham chiếu tới master-data.tax",
             "format": "uuid",
+            "type": "string"
+          },
+          "ticket_tax_category": {
+            "readOnly": true,
             "type": "string"
           },
           "ticket_tax_name": {
@@ -6734,6 +6796,10 @@
             "format": "date-time",
             "readOnly": true,
             "type": "string"
+          },
+          "vat_return_category": {
+            "readOnly": true,
+            "type": "string"
           }
         },
         "type": "object"
@@ -6791,6 +6857,10 @@
             "type": "number"
           },
           "ticket_code": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "vat_return_category": {
             "readOnly": true,
             "type": "string"
           }
@@ -7745,6 +7815,15 @@
           "contribution_exempt": {
             "type": "boolean"
           },
+          "contribution_region": {
+            "enum": [
+              "I",
+              "II",
+              "III",
+              "IV"
+            ],
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "readOnly": true,
@@ -7812,6 +7891,9 @@
             "format": "date",
             "type": "string"
           },
+          "unemployment_insurance_exempt": {
+            "type": "boolean"
+          },
           "updatedAt": {
             "format": "date-time",
             "readOnly": true,
@@ -7835,6 +7917,15 @@
           },
           "contribution_exempt": {
             "type": "boolean"
+          },
+          "contribution_region": {
+            "enum": [
+              "I",
+              "II",
+              "III",
+              "IV"
+            ],
+            "type": "string"
           },
           "department": {
             "description": "Tham chiếu tới hrm.department",
@@ -7884,6 +7975,9 @@
           "termination_date": {
             "format": "date",
             "type": "string"
+          },
+          "unemployment_insurance_exempt": {
+            "type": "boolean"
           },
           "work_weekdays": {
             "description": "JSON tuỳ ý (ví dụ mảng dòng hàng)"
@@ -12439,6 +12533,25 @@
             "format": "date-time",
             "readOnly": true,
             "type": "string"
+          },
+          "valid_from": {
+            "format": "date",
+            "type": "string"
+          },
+          "valid_until": {
+            "format": "date",
+            "type": "string"
+          },
+          "vat_return_category": {
+            "enum": [
+              "unclassified",
+              "taxable",
+              "exempt",
+              "not_declared",
+              "excluded_from_base",
+              "outside_scope"
+            ],
+            "type": "string"
           }
         },
         "type": "object"
@@ -12452,6 +12565,25 @@
           },
           "rate": {
             "type": "number"
+          },
+          "valid_from": {
+            "format": "date",
+            "type": "string"
+          },
+          "valid_until": {
+            "format": "date",
+            "type": "string"
+          },
+          "vat_return_category": {
+            "enum": [
+              "unclassified",
+              "taxable",
+              "exempt",
+              "not_declared",
+              "excluded_from_base",
+              "outside_scope"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -12724,6 +12856,9 @@
             ],
             "type": "string"
           },
+          "components": {
+            "description": "JSON tuỳ ý (ví dụ mảng dòng hàng)"
+          },
           "createdAt": {
             "format": "date-time",
             "readOnly": true,
@@ -12756,6 +12891,9 @@
             "readOnly": true,
             "type": "string"
           },
+          "legal_basis": {
+            "type": "string"
+          },
           "liability_account": {
             "description": "Tham chiếu tới accounting.account",
             "format": "uuid",
@@ -12765,6 +12903,18 @@
             "type": "number"
           },
           "name": {
+            "type": "string"
+          },
+          "region": {
+            "enum": [
+              "I",
+              "II",
+              "III",
+              "IV"
+            ],
+            "type": "string"
+          },
+          "source_url": {
             "type": "string"
           },
           "status": {
@@ -12794,6 +12944,9 @@
             ],
             "type": "string"
           },
+          "components": {
+            "description": "JSON tuỳ ý (ví dụ mảng dòng hàng)"
+          },
           "effective_from": {
             "format": "date",
             "type": "string"
@@ -12816,6 +12969,9 @@
           "employer_rate": {
             "type": "number"
           },
+          "legal_basis": {
+            "type": "string"
+          },
           "liability_account": {
             "description": "Tham chiếu tới accounting.account",
             "format": "uuid",
@@ -12825,6 +12981,18 @@
             "type": "number"
           },
           "name": {
+            "type": "string"
+          },
+          "region": {
+            "enum": [
+              "I",
+              "II",
+              "III",
+              "IV"
+            ],
+            "type": "string"
+          },
+          "source_url": {
             "type": "string"
           }
         },
@@ -13035,6 +13203,9 @@
             "readOnly": true,
             "type": "string"
           },
+          "insuranceable": {
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "addition",
@@ -13085,6 +13256,9 @@
             "description": "Tham chiếu tới hrm.employee",
             "format": "uuid",
             "type": "string"
+          },
+          "insuranceable": {
+            "type": "boolean"
           },
           "kind": {
             "enum": [
@@ -13214,11 +13388,23 @@
             "readOnly": true,
             "type": "number"
           },
+          "contribution_breakdown": {
+            "description": "JSON tuỳ ý (ví dụ mảng dòng hàng)",
+            "readOnly": true
+          },
           "contribution_policy": {
             "description": "Tham chiếu tới payroll.contribution_policy",
             "format": "uuid",
             "readOnly": true,
             "type": "string"
+          },
+          "contribution_region": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "contribution_salary_basis": {
+            "readOnly": true,
+            "type": "number"
           },
           "createdAt": {
             "format": "date-time",
@@ -13330,11 +13516,23 @@
             "readOnly": true,
             "type": "number"
           },
+          "contribution_breakdown": {
+            "description": "JSON tuỳ ý (ví dụ mảng dòng hàng)",
+            "readOnly": true
+          },
           "contribution_policy": {
             "description": "Tham chiếu tới payroll.contribution_policy",
             "format": "uuid",
             "readOnly": true,
             "type": "string"
+          },
+          "contribution_region": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "contribution_salary_basis": {
+            "readOnly": true,
+            "type": "number"
           },
           "deductions": {
             "readOnly": true,
@@ -13644,6 +13842,9 @@
             "readOnly": true,
             "type": "string"
           },
+          "legal_basis": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -13658,6 +13859,9 @@
           },
           "rounding_unit": {
             "type": "number"
+          },
+          "source_url": {
+            "type": "string"
           },
           "status": {
             "enum": [
@@ -13704,6 +13908,9 @@
             "format": "date",
             "type": "string"
           },
+          "legal_basis": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -13718,6 +13925,9 @@
           },
           "rounding_unit": {
             "type": "number"
+          },
+          "source_url": {
+            "type": "string"
           },
           "tax_account": {
             "description": "Tham chiếu tới accounting.account",
@@ -69605,14 +69815,22 @@
             "required": true,
             "schema": {
               "enum": [
+                "adjust",
+                "adjusted",
                 "cancel_requested",
                 "cancelled",
                 "failed",
                 "issued",
+                "replace",
+                "replaced",
                 "retry",
+                "retry_adjustment",
+                "retry_adjustment_due",
                 "retry_cancellation",
                 "retry_cancellation_due",
                 "retry_due",
+                "retry_replacement",
+                "retry_replacement_due",
                 "withdrawn"
               ],
               "type": "string"
@@ -69973,6 +70191,222 @@
           }
         ],
         "summary": "Sửa Hóa đơn điện tử",
+        "tags": [
+          "einvoice"
+        ]
+      }
+    },
+    "/api/t/{tenantId}/data/einvoice/einvoice/{id}/adjust": {
+      "post": {
+        "description": "Queue a SePay increase, decrease, combined, or buyer-information adjustment. The original remains issued or adjusted until SePay confirms the correction.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "adjustment_type": {
+                    "enum": [
+                      "increase",
+                      "decrease",
+                      "combined",
+                      "info"
+                    ],
+                    "type": "string"
+                  },
+                  "correction_reason": {
+                    "maxLength": 255,
+                    "minLength": 5,
+                    "type": "string"
+                  },
+                  "request_payload": {
+                    "description": "Adjustment delta lines in items; information corrections also include corrected buyer details.",
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "adjustment_type",
+                  "correction_reason",
+                  "request_payload"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/einvoice_einvoice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Thiếu/sai token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không đủ quyền"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không tìm thấy hoặc module chưa bật"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Sai trạng thái"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hóa đơn điện tử: adjust (issued|adjusted → adjusted)",
+        "tags": [
+          "einvoice"
+        ]
+      }
+    },
+    "/api/t/{tenantId}/data/einvoice/einvoice/{id}/adjusted": {
+      "post": {
+        "description": "Phát sự kiện `einvoice.einvoice.adjusted` cho các module khác phản ứng.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/einvoice_einvoice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Thiếu/sai token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không đủ quyền"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không tìm thấy hoặc module chưa bật"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Sai trạng thái"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hóa đơn điện tử: adjusted (issued|adjusted → adjusted)",
         "tags": [
           "einvoice"
         ]
@@ -70339,6 +70773,202 @@
         ]
       }
     },
+    "/api/t/{tenantId}/data/einvoice/einvoice/{id}/replace": {
+      "post": {
+        "description": "Queue a SePay replacement invoice with the complete corrected buyer and line data. The original remains issued until SePay confirms the replacement.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "correction_reason": {
+                    "maxLength": 255,
+                    "minLength": 5,
+                    "type": "string"
+                  },
+                  "request_payload": {
+                    "description": "Complete corrected invoice payload in the same shape as the saved issuance snapshot.",
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "correction_reason",
+                  "request_payload"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/einvoice_einvoice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Thiếu/sai token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không đủ quyền"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không tìm thấy hoặc module chưa bật"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Sai trạng thái"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hóa đơn điện tử: replace (issued → issued)",
+        "tags": [
+          "einvoice"
+        ]
+      }
+    },
+    "/api/t/{tenantId}/data/einvoice/einvoice/{id}/replaced": {
+      "post": {
+        "description": "Phát sự kiện `einvoice.einvoice.replaced` cho các module khác phản ứng.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/einvoice_einvoice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Thiếu/sai token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không đủ quyền"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không tìm thấy hoặc module chưa bật"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Sai trạng thái"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hóa đơn điện tử: replaced (issued → replaced)",
+        "tags": [
+          "einvoice"
+        ]
+      }
+    },
     "/api/t/{tenantId}/data/einvoice/einvoice/{id}/retry": {
       "post": {
         "description": "Phát sự kiện `einvoice.einvoice.retry` cho các module khác phản ứng.",
@@ -70419,6 +71049,176 @@
           }
         ],
         "summary": "Hóa đơn điện tử: retry (failed → pending)",
+        "tags": [
+          "einvoice"
+        ]
+      }
+    },
+    "/api/t/{tenantId}/data/einvoice/einvoice/{id}/retry_adjustment": {
+      "post": {
+        "description": "Phát sự kiện `einvoice.einvoice.retry_adjustment` cho các module khác phản ứng.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/einvoice_einvoice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Thiếu/sai token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không đủ quyền"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không tìm thấy hoặc module chưa bật"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Sai trạng thái"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hóa đơn điện tử: retry_adjustment (failed → pending)",
+        "tags": [
+          "einvoice"
+        ]
+      }
+    },
+    "/api/t/{tenantId}/data/einvoice/einvoice/{id}/retry_adjustment_due": {
+      "post": {
+        "description": "Phát sự kiện `einvoice.einvoice.retry_adjustment_due` cho các module khác phản ứng.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/einvoice_einvoice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Thiếu/sai token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không đủ quyền"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không tìm thấy hoặc module chưa bật"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Sai trạng thái"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hóa đơn điện tử: retry_adjustment_due (failed → pending)",
         "tags": [
           "einvoice"
         ]
@@ -70674,6 +71474,176 @@
           }
         ],
         "summary": "Hóa đơn điện tử: retry_due (failed → pending)",
+        "tags": [
+          "einvoice"
+        ]
+      }
+    },
+    "/api/t/{tenantId}/data/einvoice/einvoice/{id}/retry_replacement": {
+      "post": {
+        "description": "Phát sự kiện `einvoice.einvoice.retry_replacement` cho các module khác phản ứng.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/einvoice_einvoice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Thiếu/sai token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không đủ quyền"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không tìm thấy hoặc module chưa bật"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Sai trạng thái"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hóa đơn điện tử: retry_replacement (failed → pending)",
+        "tags": [
+          "einvoice"
+        ]
+      }
+    },
+    "/api/t/{tenantId}/data/einvoice/einvoice/{id}/retry_replacement_due": {
+      "post": {
+        "description": "Phát sự kiện `einvoice.einvoice.retry_replacement_due` cho các module khác phản ứng.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/einvoice_einvoice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Thiếu/sai token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không đủ quyền"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Không tìm thấy hoặc module chưa bật"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Sai trạng thái"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hóa đơn điện tử: retry_replacement_due (failed → pending)",
         "tags": [
           "einvoice"
         ]
@@ -171361,6 +172331,14 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "accountingStandard": {
+                    "default": "tt99_2025",
+                    "enum": [
+                      "tt99_2025",
+                      "tt133_sme_2016"
+                    ],
+                    "type": "string"
+                  },
                   "admin": {
                     "properties": {
                       "email": {

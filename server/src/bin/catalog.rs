@@ -1299,7 +1299,7 @@ fn run_docs() -> Result<(), String> {
     write("docs/INTEGRATION-MAP.md", &im)?;
 
     let mut vm = format!(
-        "# Gói ngành\n\n{header}Mỗi gói ngành là **cấu hình** (module, thuật ngữ, trường mở rộng, vai trò, KPI và dashboard khởi đầu), không nhân bản mã nguồn. Khi tạo tenant với `vertical`, hệ thống tự áp dụng cả gói và tạo dashboard ngành từ entity nghiệp vụ đã cấu hình.\n\n**{} ngành**:\n\n",
+        "# Gói ngành\n\n{header}**Ngôn ngữ:** [Tiếng Việt](VERTICALS.md) · [English](i18n/en/VERTICALS.md) · [简体中文](i18n/zh-CN/VERTICALS.md) · [Español](i18n/es/VERTICALS.md) · [日本語](i18n/ja/VERTICALS.md) · [Français](i18n/fr/VERTICALS.md) · [Mục lục tài liệu](i18n/README.md)\n\nMỗi gói ngành là **cấu hình** (module, thuật ngữ, trường mở rộng, vai trò, KPI và dashboard khởi đầu), không nhân bản mã nguồn. Khi tạo tenant với `vertical`, hệ thống tự áp dụng cả gói và tạo dashboard ngành từ entity nghiệp vụ đã cấu hình.\n\n**{} ngành**:\n\n",
         verticals.len()
     );
     for vertical in &verticals {

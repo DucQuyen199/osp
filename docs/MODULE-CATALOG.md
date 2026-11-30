@@ -2,7 +2,7 @@
 
 > Tệp này được sinh tự động bởi `npm run docs`. Đừng sửa tay.
 
-Tổng: **51 module**, **210 loại dữ liệu**, **955 sự kiện**.
+Tổng: **51 module**, **210 loại dữ liệu**, **963 sự kiện**.
 
 | Module | Nhóm | Phụ thuộc cứng |
 |---|---|---|
@@ -289,11 +289,11 @@ Tổng: **51 module**, **210 loại dữ liệu**, **955 sự kiện**.
 | `elimination_journal` Bút toán loại trừ nội bộ | `draft` → **posted** (submitted→posted), **rejected** (submitted→rejected), **submitted** (draft/rejected→submitted) |
 
 ### einvoice
-**Hóa đơn điện tử** — Tạo yêu cầu phát hành khi hóa đơn kế toán ghi sổ; worker Rust phát hành hoặc hủy qua provider HTTPS đã cấu hình và lưu kết quả trong PostgreSQL.
+**Hóa đơn điện tử** — Tạo và theo dõi hóa đơn điện tử từ chứng từ kế toán đã ghi sổ; hỗ trợ phát hành, thay thế và hủy qua provider HTTPS đã cấu hình.
 
 | Dữ liệu | Trạng thái → hành động (mỗi hành động phát một sự kiện) |
 |---|---|
-| `einvoice` Hóa đơn điện tử | `pending` → **cancel_requested** (issued→cancellation_pending), **cancelled** (cancellation_pending→cancelled), **failed** (pending/cancellation_pending→failed), **issued** (pending→issued), **retry** (failed→pending), **retry_cancellation** (failed→cancellation_pending), **retry_cancellation_due** (failed→cancellation_pending), **retry_due** (failed→pending), **withdrawn** (pending→withdrawn) |
+| `einvoice` Hóa đơn điện tử | `pending` → **adjust** (issued/adjusted→adjusted), **adjusted** (issued/adjusted→adjusted), **cancel_requested** (issued→cancellation_pending), **cancelled** (cancellation_pending→cancelled), **failed** (pending/cancellation_pending→failed), **issued** (pending→issued), **replace** (issued→issued), **replaced** (issued→replaced), **retry** (failed→pending), **retry_adjustment** (failed→pending), **retry_adjustment_due** (failed→pending), **retry_cancellation** (failed→cancellation_pending), **retry_cancellation_due** (failed→cancellation_pending), **retry_due** (failed→pending), **retry_replacement** (failed→pending), **retry_replacement_due** (failed→pending), **withdrawn** (pending→withdrawn) |
 
 ### expense
 **Chi phí nhân viên** — Đề nghị thanh toán/hoàn ứng chi phí, duyệt chi.
